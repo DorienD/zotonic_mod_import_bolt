@@ -16,7 +16,11 @@ map_test_() ->
         fun helpers/0,
         fun plain_text/0,
         fun clean_html/0,
-        fun url/0
+        fun url/0,
+        fun image/0,
+        fun embeds/0,
+        fun video_url/0,
+        fun default_media/0
     ]}.
 
 setup() ->
@@ -127,3 +131,56 @@ url() ->
     ?assertEqual(undefined, Url(<<"javascript:alert(1)">>)),
     ?assertEqual(undefined, Url(<<"www.example.com">>)),
     ?assertEqual(undefined, Url(<<"">>)).
+
+files_options() ->
+    import_bolt_map:options(#{ files_url => <<"https://example.com/files/">> }).
+
+image_field(Filename) ->
+    (field(<<"image">>, #{ <<"en">> => #{ <<"media">> => 32, <<"filename">> => Filename, <<"alt">> => <<>> } }))#{ type => <<"image">> }.
+
+image() ->
+    ?assertEqual(#{ url => <<"https://example.com/files/reviews/2021/03/photo-1.jpg">>,
+                    filename => <<"reviews/2021/03/photo-1.jpg">>, media_id => 32 },
+                 import_bolt_map:image(image_field(<<"reviews/2021/03/photo-1.jpg">>), files_options())),
+    % No files_url: no images
+    ?assertEqual(undefined, import_bolt_map:image(image_field(<<"a.jpg">>), options())),
+    % Unsafe or non-image paths are refused
+    ?assertEqual(undefined, import_bolt_map:image(image_field(<<"../secret.jpg">>), files_options())),
+    ?assertEqual(undefined, import_bolt_map:image(image_field(<<"/etc/passwd">>), files_options())),
+    ?assertEqual(undefined, import_bolt_map:image(image_field(<<"a/b.php">>), files_options())),
+    ?assertEqual(undefined, import_bolt_map:image(image_field(<<"a b.jpg">>), files_options())),
+    ?assertEqual(undefined, import_bolt_map:image(undefined, files_options())).
+
+embeds() ->
+    Embed = fun(Values) -> (field(<<"video">>, Values))#{ type => <<"embed">> } end,
+    Same = Embed(#{ <<"en">> => #{ <<"url">> => <<"https://youtu.be/abcdefABC12">> },
+                    <<"nl">> => #{ <<"url">> => <<"https://www.youtube.com/watch?v=abcdefABC12">> } }),
+    ?assertEqual([ {<<"https://www.youtube.com/watch?v=abcdefABC12">>, [ en, nl ]} ], import_bolt_map:embeds(Same, options())),
+    PerLang = Embed(#{ <<"en">> => #{ <<"url">> => <<"https://www.youtube.com/watch?v=enenenenEN1">> },
+                       <<"nl">> => #{ <<"url">> => <<"https://www.youtube.com/watch?v=nlnlnlnlNL1">> },
+                       <<"de">> => #{ <<"url">> => <<"https://evil.example.com/watch?v=x">> } }),
+    ?assertEqual([ {<<"https://www.youtube.com/watch?v=enenenenEN1">>, [ en ]},
+                   {<<"https://www.youtube.com/watch?v=nlnlnlnlNL1">>, [ nl ]} ],
+                 import_bolt_map:embeds(PerLang, options())),
+    ?assertEqual([], import_bolt_map:embeds(Embed(#{ <<"en">> => [] }), options())).
+
+video_url() ->
+    ?assertEqual(<<"https://www.youtube.com/watch?v=Kc-wqvvZC8I&t=1958">>,
+                 import_bolt_map:video_url(<<"https://www.youtube.com/watch?v=Kc-wqvvZC8I&t=1958">>)),
+    ?assertEqual(<<"https://www.youtube.com/watch?v=abcdefABC12">>,
+                 import_bolt_map:video_url(<<"https://m.youtube.com/watch?v=abcdefABC12&feature=share&t=x">>)),
+    ?assertEqual(<<"https://vimeo.com/123456">>, import_bolt_map:video_url(<<"https://vimeo.com/123456">>)),
+    ?assertEqual(undefined, import_bolt_map:video_url(<<"https://www.youtube.com/watch?v=bad\"id">>)),
+    ?assertEqual(undefined, import_bolt_map:video_url(<<"javascript:alert(1)">>)),
+    ?assertEqual(undefined, import_bolt_map:video_url(<<"https://example.com/watch?v=abcdefABC12">>)).
+
+default_media() ->
+    Content = (content())#{ fields => #{ <<"image">> => image_field(<<"pages/a.jpg">>) } },
+    ?assertEqual([ #{
+        name => <<"bolt_media_32">>,
+        category => <<"image">>,
+        predicate => <<"depiction">>,
+        source => {image, <<"https://example.com/files/pages/a.jpg">>},
+        props => #{ <<"title">> => <<"About">> }
+    } ], import_bolt_map:media(Content, <<"About">>, files_options())),
+    ?assertEqual([], import_bolt_map:media(Content, <<"About">>, options())).

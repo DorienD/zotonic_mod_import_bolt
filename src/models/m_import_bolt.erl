@@ -20,6 +20,12 @@
 %%       when the site mapping asks for it (`update_existing'). The first
 %%       import then sets all mapped properties.</li>
 %%   <li>Edges are added, never removed.</li>
+%%   <li>Media (images from Bolt's `files' folder, YouTube and Vimeo videos)
+%%       become media resources linked from the item. A file is downloaded
+%%       when the resource has no medium yet or Bolt's source changed
+%%       (`import_bolt_source'). A download that is not an image is
+%%       removed. The GPS position of photos is removed, unless the option
+%%       `keep_image_location' is set.</li>
 %% </ul>
 %%
 %% `z_datamodel:manage/3' is not used to save: it stores its own record of
@@ -65,6 +71,7 @@
 
 -define(MODULE_NAME, mod_import_bolt).
 -define(HASHES, <<"import_bolt_hashes">>).
+-define(SOURCE, <<"import_bolt_source">>).
 
 %% @doc Nothing is exposed to templates or the API.
 -spec m_get(Path, Msg, Context) -> {error, unknown_path}
@@ -98,7 +105,7 @@ import(Filename, Options, Context) ->
 
 import_data(Data, Opts, Context) ->
     ContextSudo = z_acl:sudo(Context),
-    {#datamodel{ resources = Rscs, edges = Edges }, Report} = datamodel(Data, Opts, ContextSudo),
+    {#datamodel{ resources = Rscs, edges = Edges, media = Media }, Report} = datamodel(Data, Opts, ContextSudo),
     {Keep, Deleted} = case maps:get(reimport_deleted, Opts) of
         true -> {Rscs, []};
         false -> lists:partition(fun({Name, _, _}) -> not is_deleted(Name, ContextSudo) end, Rscs)
@@ -108,6 +115,7 @@ import_data(Data, Opts, Context) ->
         {Name, save(Name, Cat, Props, lists:member(Name, UpdateNames), ContextSudo)}
         || {Name, Cat, Props} <- Keep
     ],
+    MediaResults = import_media(Media, Opts, ContextSudo),
     EdgesAdded = length([ E || E <- Edges, add_edge(E, ContextSudo) =:= added ]),
     Names = fun(R) -> [ N || {N, R1} <- Results, R1 =:= R ] end,
     Result = Report#{
@@ -118,7 +126,8 @@ import_data(Data, Opts, Context) ->
         skipped_other_module => Names(other_module),
         skipped_error => Names(error),
         skipped_deleted => [ N || {N, _, _} <- Deleted ],
-        edges_added => EdgesAdded
+        edges_added => EdgesAdded,
+        media => MediaResults
     },
     ?LOG_INFO(#{
         in => zotonic_mod_import_bolt,
@@ -151,10 +160,13 @@ datamodel(#{ content := Content, taxonomies := Taxonomies }, Opts, Context) ->
         || {T, #{ name := Name, category := Cat }} <- Terms
     ],
     Mapped = [ content_props(C, R, Names, Opts, Context) || {C, R} <- Items ],
-    ContentRscs = [ {Name, Cat, Props} || {Name, Cat, Props, _Edges} <- Mapped ],
-    Edges = [ {Name, Pred, Object} || {Name, _, _, Es} <- Mapped, {Pred, Object} <- Es ],
+    ContentRscs = [ {Name, Cat, Props} || {Name, Cat, Props, _Edges, _Media} <- Mapped ],
+    Media = unique_media([ M || {_, _, _, _, Ms} <- Mapped, M <- Ms ]),
+    Edges = [ {Name, Pred, Object} || {Name, _, _, Es, _} <- Mapped, {Pred, Object} <- Es ]
+        ++ [ {Name, Pred, MName} || {Name, _, _, _, Ms} <- Mapped, #{ name := MName, predicate := Pred } <- Ms ],
     Datamodel = #datamodel{
         resources = TermRscs ++ ContentRscs,
+        media = Media,
         edges = Edges
     },
     Report = #{
@@ -163,6 +175,7 @@ datamodel(#{ content := Content, taxonomies := Taxonomies }, Opts, Context) ->
         content_mapped => length(Items),
         content_skipped => length(Content) - length(Items),
         taxonomies_mapped => length(Terms),
+        media_mapped => length(Media),
         edges => length(Edges)
     },
     {Datamodel, Report}.
@@ -193,9 +206,11 @@ taxonomy_resource(Taxonomy, Opts, Context) ->
     end.
 
 content_props(Content, #{ name := Name, category := Cat }, Names, Opts, Context) ->
+    Props0 = import_bolt_map:props(Content, Opts),
     Acc0 = #{
-        props => import_bolt_map:props(Content, Opts),
-        edges => import_bolt_map:edges(Content, Names, Opts)
+        props => Props0,
+        edges => import_bolt_map:edges(Content, Names, Opts),
+        media => import_bolt_map:media(Content, maps:get(<<"title">>, Props0, Name), Opts)
     },
     Notification = #import_bolt_props{
         content = Content,
@@ -204,8 +219,21 @@ content_props(Content, #{ name := Name, category := Cat }, Names, Opts, Context)
         names = Names,
         options = Opts
     },
-    #{ props := Props, edges := Edges } = z_notifier:foldl(Notification, Acc0, Context),
-    {Name, Cat, Props, Edges}.
+    #{ props := Props, edges := Edges } = Acc = z_notifier:foldl(Notification, Acc0, Context),
+    {Name, Cat, Props, Edges, maps:get(media, Acc, [])}.
+
+%% Media shared by several items are imported once.
+unique_media(Media) ->
+    {_, Unique} = lists:foldl(
+        fun(#{ name := N } = M, {Seen, Acc}) ->
+            case maps:is_key(N, Seen) of
+                true -> {Seen, Acc};
+                false -> {Seen#{ N => true }, [ M | Acc ]}
+            end
+        end,
+        {#{}, []},
+        Media),
+    lists:reverse(Unique).
 
 
 %% Saving
@@ -305,6 +333,114 @@ store_hashes(Id, Hashes, Keys, Context) ->
             {ok, Id} = m_rsc_update:update(Id, #{ ?HASHES => New }, [ {is_import, true} ], Context),
             ok
     end.
+
+%% Media
+
+import_media(Media, Opts, Context) ->
+    Results = [ {Name, import_medium(M, Opts, Context)} || #{ name := Name } = M <- Media ],
+    Names = fun(R) -> [ N || {N, R1} <- Results, R1 =:= R ] end,
+    #{
+        fetched => length(Names(fetched)),
+        unchanged => length(Names(unchanged)),
+        skipped_deleted => Names(deleted),
+        skipped_other_module => Names(other_module),
+        failed => Names(error)
+    }.
+
+import_medium(#{ name := Name, category := Cat, source := Source, props := Props } = M, Opts, Context) ->
+    IsDeleted = not maps:get(reimport_deleted, Opts) andalso is_deleted(Name, Context),
+    case IsDeleted of
+        true ->
+            deleted;
+        false ->
+            case save(Name, Cat, Props, maps:get(update_existing, M, false), Context) of
+                Saved when Saved =:= created; Saved =:= updated; Saved =:= unchanged ->
+                    Id = m_rsc:rid(Name, Context),
+                    Result = maybe_fetch(Id, Source, Context),
+                    ok = maybe_clear_location(Id, Source, Opts, Context),
+                    Result;
+                Other ->
+                    Other
+            end
+    end.
+
+%% Download when the resource has no medium yet, or when Bolt's source is
+%% another file or video than the one imported before.
+%% The stored source is HTML-escaped when it is saved (`&' as `&amp;').
+maybe_fetch(Id, {_Type, Url} = Source, Context) ->
+    HasMedium = m_media:get(Id, Context) =/= undefined,
+    Stored = case m_rsc:p_no_acl(Id, ?SOURCE, Context) of
+        S when is_binary(S) -> z_html:unescape(S);
+        _ -> undefined
+    end,
+    case HasMedium andalso Stored =:= Url of
+        true -> unchanged;
+        false -> fetch(Id, Source, Context)
+    end.
+
+fetch(Id, {image, Url}, Context) ->
+    try m_media:replace_url(Url, Id, #{}, Context) of
+        {ok, Id} ->
+            case m_media:get(Id, Context) of
+                #{ <<"mime">> := <<"image/", _/binary>> } ->
+                    set_source(Id, Url, Context);
+                Medium ->
+                    ?LOG_ERROR(#{
+                        in => zotonic_mod_import_bolt,
+                        text => <<"Bolt import: download is not an image, removed">>,
+                        result => error,
+                        reason => not_an_image,
+                        rsc_id => Id,
+                        url => Url,
+                        mime => maps:get(<<"mime">>, Medium, undefined)
+                    }),
+                    _ = m_media:delete(Id, Context),
+                    error
+            end;
+        {error, Reason} ->
+            fetch_error(Id, Url, Reason)
+    catch
+        Class:Reason ->
+            fetch_error(Id, Url, {Class, Reason})
+    end;
+fetch(Id, {video, Url}, Context) ->
+    try z_media_import:update(Id, Url, Context) of
+        {ok, _} -> set_source(Id, Url, Context);
+        {error, Reason} -> fetch_error(Id, Url, Reason)
+    catch
+        Class:Reason ->
+            fetch_error(Id, Url, {Class, Reason})
+    end.
+
+%% mod_media_exif copies the GPS position of a photo to `location_lat' and
+%% `location_lng', which can be read through the resource API. Bolt never
+%% showed it, so remove it unless the option `keep_image_location' is set.
+maybe_clear_location(Id, {image, _}, #{ keep_image_location := false }, Context) ->
+    case {m_rsc:p_no_acl(Id, <<"location_lat">>, Context), m_rsc:p_no_acl(Id, <<"location_lng">>, Context)} of
+        {undefined, undefined} ->
+            ok;
+        _ ->
+            Clear = #{ <<"location_lat">> => undefined, <<"location_lng">> => undefined },
+            {ok, Id} = m_rsc_update:update(Id, Clear, [ {is_import, true} ], Context),
+            ok
+    end;
+maybe_clear_location(_Id, _Source, _Opts, _Context) ->
+    ok.
+
+set_source(Id, Url, Context) ->
+    {ok, Id} = m_rsc_update:update(Id, #{ ?SOURCE => Url }, [ {is_import, true} ], Context),
+    fetched.
+
+fetch_error(Id, Url, Reason) ->
+    ?LOG_ERROR(#{
+        in => zotonic_mod_import_bolt,
+        text => <<"Bolt import could not fetch medium">>,
+        result => error,
+        reason => Reason,
+        rsc_id => Id,
+        url => Url
+    }),
+    error.
 
 add_edge({Subject, Predicate, Object}, Context) ->
     case {m_rsc:rid(Subject, Context), m_predicate:name_to_id(Predicate, Context), m_rsc:rid(Object, Context)} of

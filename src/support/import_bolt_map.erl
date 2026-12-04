@@ -43,6 +43,7 @@
     taxonomy_props/2,
     props/2,
     edges/3,
+    media/3,
 
     field/2,
     text/2,
@@ -51,13 +52,17 @@
     value/2,
     url/2,
     clean_html/1,
+    image/2,
+    embeds/2,
+    video_url/1,
     unwrap/1,
     language/1,
     datetime/2
 ]).
 
 -export_type([
-    options/0
+    options/0,
+    media_spec/0
 ]).
 
 -include_lib("zotonic_core/include/zotonic.hrl").
@@ -67,7 +72,20 @@
     default_locale := binary(),
     categories := #{ binary() => binary() | atom() },
     reimport_deleted := boolean(),
+    files_url := binary() | undefined,
+    keep_image_location := boolean(),
     prefix => binary()
+}.
+
+%% A media item to import and link from the item: an image file from Bolt's
+%% `files' folder or a video URL (YouTube, Vimeo).
+-type media_spec() :: #{
+    name := binary(),
+    category := binary() | atom(),
+    predicate := binary() | atom(),
+    source := {image, binary()} | {video, binary()},
+    props := map(),
+    update_existing => boolean()
 }.
 
 -define(TITLE_FIELDS, [ <<"title">>, <<"heading">> ]).
@@ -83,6 +101,11 @@
 %%   <li>`categories': Bolt content type to Zotonic category, default `text'</li>
 %%   <li>`reimport_deleted': import items again that were deleted in Zotonic,
 %%       default `false'</li>
+%%   <li>`files_url': base URL of Bolt's `files' folder, for example
+%%       `<<"https://example.com/files/">>'. Images are only imported when
+%%       it is set.</li>
+%%   <li>`keep_image_location': keep the GPS position that mod_media_exif
+%%       reads from photos, default `false' (removed)</li>
 %%   <li>`prefix': the Bolt table prefix, default `<<"bolt_">>'</li>
 %% </ul>
 -spec options(Options) -> options()
@@ -94,7 +117,9 @@ options(Options) ->
             timezone => <<"UTC">>,
             default_locale => <<"en">>,
             categories => #{},
-            reimport_deleted => false
+            reimport_deleted => false,
+            files_url => undefined,
+            keep_image_location => false
         },
         Options).
 
@@ -177,6 +202,29 @@ edges(#{ taxonomies := Taxonomies, relations := Relations }, Names, _Options) ->
     Subjects = [ {<<"subject">>, N} || #{ id := TId } <- Taxonomies, {ok, N} <- [ maps:find({taxonomy, TId}, Names) ] ],
     Related = [ {<<"relation">>, N} || To <- Relations, {ok, N} <- [ maps:find(To, Names) ] ],
     lists:usort(Subjects) ++ Related.
+
+
+%% @doc Default media of a content item: the `image' field as `depiction',
+%% named `bolt_media_<id>' after Bolt's media id. `Title' is the title of
+%% the media resource.
+-spec media(Content, Title, Options) -> [ media_spec() ]
+    when
+        Content :: import_bolt_content:content(),
+        Title :: term(),
+        Options :: options().
+media(Content, Title, Options) ->
+    case image(field(<<"image">>, Content), Options) of
+        #{ url := Url, media_id := MediaId } ->
+            [ #{
+                name => <<"bolt_media_", (integer_to_binary(MediaId))/binary>>,
+                category => <<"image">>,
+                predicate => <<"depiction">>,
+                source => {image, Url},
+                props => #{ <<"title">> => Title }
+            } ];
+        _ ->
+            []
+    end.
 
 
 %% Helpers for site mappings
@@ -326,6 +374,119 @@ plain_text(#{ type := Type }, V) when is_binary(V), (Type =:= <<"text">> orelse 
 plain_text(_Field, V) ->
     V.
 
+%% @doc The image of an `image' field: its URL in Bolt's `files' folder
+%% (option `files_url'), Bolt media id and file name. Bolt image fields are
+%% not translated. Returns `undefined' without `files_url', without an
+%% image, or when the file name is not a plain relative path to an image.
+-spec image(Field, Options) -> #{ url := binary(), filename := binary(), media_id := integer() } | undefined
+    when
+        Field :: import_bolt_content:field() | undefined,
+        Options :: options().
+image(_Field, #{ files_url := undefined }) ->
+    undefined;
+image(#{ values := Values }, #{ files_url := FilesUrl, default_locale := Locale }) ->
+    Value = case maps:find(Locale, Values) of
+        {ok, V} -> V;
+        error -> first_value(Values)
+    end,
+    case Value of
+        #{ <<"filename">> := Filename } = Image when is_binary(Filename) ->
+            case is_image_path(Filename) of
+                true ->
+                    Path = iolist_to_binary(lists:join($/, [
+                        z_url:url_path_encode(Segment) || Segment <- binary:split(Filename, <<"/">>, [ global ])
+                    ])),
+                    MediaId = case maps:get(<<"media">>, Image, undefined) of
+                        Id when is_integer(Id) -> Id;
+                        _ -> erlang:phash2(Filename)
+                    end,
+                    #{ url => <<FilesUrl/binary, Path/binary>>, filename => Filename, media_id => MediaId };
+                false ->
+                    undefined
+            end;
+        _ ->
+            undefined
+    end;
+image(_Field, _Options) ->
+    undefined.
+
+%% @doc The videos of an `embed' field, as `{Url, Languages}'. Locales with
+%% the same video share one entry. Only YouTube and Vimeo videos are
+%% returned, as a canonical URL (see `video_url/1'); Bolt's embed HTML is
+%% never used.
+-spec embeds(Field, Options) -> [ {binary(), [ atom() ]} ]
+    when
+        Field :: import_bolt_content:field() | undefined,
+        Options :: options().
+embeds(undefined, _Options) ->
+    [];
+embeds(#{ values := Values }, _Options) ->
+    Urls = lists:filtermap(
+        fun({Locale, V}) ->
+            case {to_language(Locale), unwrap(V)} of
+                {{ok, Lang}, #{ <<"url">> := Url }} when is_binary(Url) ->
+                    case video_url(Url) of
+                        undefined -> false;
+                        Canonical -> {true, {Canonical, Lang}}
+                    end;
+                _ ->
+                    false
+            end
+        end,
+        lists:sort(maps:to_list(Values))),
+    Distinct = lists:usort([ U || {U, _} <- Urls ]),
+    [ {U, [ L || {U1, L} <- Urls, U1 =:= U ]} || U <- Distinct ].
+
+%% @doc A canonical YouTube (`https://www.youtube.com/watch?v=...', with
+%% start time) or Vimeo (`https://vimeo.com/<id>') URL, or `undefined' for
+%% anything else.
+-spec video_url(Url) -> binary() | undefined
+    when
+        Url :: binary().
+video_url(Url) ->
+    case uri_string:parse(z_string:trim(Url)) of
+        #{ scheme := Scheme, host := Host } = U when Scheme =:= <<"https">>; Scheme =:= <<"http">> ->
+            Query = case maps:get(query, U, <<>>) of
+                Q when is_binary(Q) -> maps:from_list([ {K, V} || {K, V} <- uri_string:dissect_query(Q), is_binary(V) ]);
+                _ -> #{}
+            end,
+            Path = maps:get(path, U, <<>>),
+            video_url(z_string:to_lower(Host), Path, Query);
+        _ ->
+            undefined
+    end.
+
+video_url(Host, _Path, Query) when Host =:= <<"www.youtube.com">>; Host =:= <<"youtube.com">>; Host =:= <<"m.youtube.com">> ->
+    youtube_url(maps:get(<<"v">>, Query, undefined), Query);
+video_url(<<"youtu.be">>, <<"/", Id/binary>>, Query) ->
+    youtube_url(Id, Query);
+video_url(Host, <<"/", Id/binary>>, _Query) when Host =:= <<"vimeo.com">>; Host =:= <<"www.vimeo.com">> ->
+    case re:run(Id, <<"^[0-9]{1,15}$">>) of
+        {match, _} -> <<"https://vimeo.com/", Id/binary>>;
+        nomatch -> undefined
+    end;
+video_url(_Host, _Path, _Query) ->
+    undefined.
+
+youtube_url(Id, Query) when is_binary(Id) ->
+    case re:run(Id, <<"^[A-Za-z0-9_-]{6,20}$">>) of
+        {match, _} ->
+            Start = case maps:get(<<"t">>, Query, maps:get(<<"start">>, Query, undefined)) of
+                T when is_binary(T) ->
+                    case re:run(T, <<"^[0-9]+$">>) of
+                        {match, _} -> <<"&t=", T/binary>>;
+                        nomatch -> <<>>
+                    end;
+                _ ->
+                    <<>>
+            end,
+            <<"https://www.youtube.com/watch?v=", Id/binary, Start/binary>>;
+        nomatch ->
+            undefined
+    end;
+youtube_url(_Id, _Query) ->
+    undefined.
+
 %% @doc Bolt stores most values in a list. A list with one element gives the
 %% element, an empty list `undefined'; other values are kept.
 -spec unwrap(term()) -> term().
@@ -352,6 +513,17 @@ datetime(DateTime, Tz) ->
 
 
 %% Internal
+
+first_value(Values) ->
+    case lists:sort(maps:to_list(Values)) of
+        [ {_, V} | _ ] -> V;
+        [] -> undefined
+    end.
+
+%% A relative path of plain segments, ending in an image extension.
+is_image_path(Filename) ->
+    re:run(Filename, <<"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\\.(jpe?g|png|webp|gif)$">>, [ caseless ]) =/= nomatch
+        andalso binary:match(Filename, <<"..">>) =:= nomatch.
 
 first_field(Names, Fields) ->
     first_defined([ maps:get(N, Fields, undefined) || N <- Names ]).

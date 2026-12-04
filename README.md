@@ -2,7 +2,7 @@
 
 Import content from a [Bolt CMS](https://boltcms.io) 4 site into Zotonic.
 
-Status: in development. Reading a dump and importing content work; media,
+Status: in development. Reading a dump and importing content and media work;
 redirects and an admin panel follow.
 Built and tested against Bolt 4.2.6. Bolt 3 uses a different database layout
 and is not supported.
@@ -65,6 +65,11 @@ How it works:
 - Edges are only added, never removed. An edge an editor removed comes back
   on the next import.
 - A Bolt field that is emptied keeps its old value in Zotonic.
+- Media: images are downloaded from Bolt's `files` folder (option
+  `files_url`) and checked to be images; YouTube and Vimeo videos become
+  video embeds (Bolt's embed HTML is never used). A medium is only fetched
+  again when Bolt's source changes. The GPS position that `mod_media_exif`
+  reads from photos is removed, unless `keep_image_location` is set.
 
 The import does not save through `z_datamodel:manage/3` (as the WordPress
 import does): `z_datamodel` keeps its record of installed values escaped
@@ -79,7 +84,12 @@ Options:
 | `default_locale` | `<<"en">>` | Bolt's default locale, for fields that are not translated |
 | `categories` | `#{}` | Bolt content type to Zotonic category, for example `#{ <<"entries">> => <<"article">> }`; default `text` |
 | `reimport_deleted` | `false` | Import items again that were deleted in Zotonic |
+| `files_url` | `undefined` | Base URL of Bolt's `files` folder, for example `<<"https://example.com/files/">>`; images are only imported when set |
+| `keep_image_location` | `false` | Keep the GPS position of photos |
 | `prefix` | `<<"bolt_">>` | Bolt table prefix |
+
+By default the `image` field becomes a `depiction` named
+`bolt_media_<bolt media id>`.
 
 Standard fields: `title` (or `heading`), `teaser` (or `introduction`, as
 plain text) to `summary`, `body` (or `content`, cleaned), status,
@@ -101,12 +111,15 @@ in `include/mod_import_bolt.hrl`:
   that the site installed.
 - `#import_bolt_taxonomy{}` (first): the resource of a taxonomy term. Without
   a category, the term links to an existing resource.
-- `#import_bolt_props{}` (foldl): change the properties and edges of an
-  item. The helpers in `import_bolt_map` read Bolt fields: `field/2`,
+- `#import_bolt_props{}` (foldl): change the properties, edges and media
+  of an item. Media are maps with `name`, `category`, `predicate`, `source`
+  (`{image, Url}` or `{video, Url}`), `props` and optionally
+  `update_existing`. The helpers in `import_bolt_map` read Bolt fields: `field/2`,
   `text/2` (translated text), `html/2` (translated HTML, cleaned of
   Redactor's `<span style>` and empty paragraphs), `html_text/2` (HTML as
   plain text), `value/2` (untranslated value) and `url/2` (only `http`,
-  `https` and `mailto`).
+  `https` and `mailto`), `image/2` (image URL in `files_url`), `embeds/2`
+  (videos per language) and `video_url/1`.
 
 Example, in the site module:
 
