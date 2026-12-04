@@ -126,12 +126,11 @@ pivoted, so redirects start working a few minutes after an import.
   them to the page in the site's default language (the browser's language
   is not used).
 
-**Known problem in `mod_alternative_uris` (December 2026).** Its pivot
-observer reads `alternative_uris` from the changed properties only. Any save
-that does not change that property, such as an editor changing the title,
-removes all redirects of the resource from the lookup table, and a new
-pivot does not restore them. Until that is fixed, the import itself also
-loses them: it saves its hashes in a second update.
+**Needs a fixed `mod_alternative_uris` (December 2026).** Older versions
+read `alternative_uris` from the changed properties only, so any save that
+did not change that property (such as an editor changing the title, or the
+import saving its hashes) removed all redirects of the resource from the
+lookup table. Use a version with the fix (pull request by Dorien).
 - Slugs with other characters than letters, digits, `-`, `_`, `.` and `~`
   are left out; add their paths by hand.
 - Listing pages (`/<contenttype>`, `/<taxonomy>`) and the homepage are not
