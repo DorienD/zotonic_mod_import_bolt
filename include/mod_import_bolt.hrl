@@ -1,0 +1,35 @@
+%% @doc Notifications sent by mod_import_bolt, so a site can map its own Bolt
+%% content types and fields. All binaries; no atoms are made from Bolt data.
+
+%% @doc Choose the resource for a Bolt content item. Sent with
+%% z_notifier:first/2. Return:
+%%   {ok, #{ name := binary(), category := binary() | atom() }}  import as this resource
+%%   skip                                                         do not import the item
+%%   undefined                                                    use the default mapping
+-record(import_bolt_resource, {
+    content :: map(),
+    options :: map()
+}).
+
+%% @doc Choose the resource for a Bolt taxonomy term. Sent with
+%% z_notifier:first/2. Return:
+%%   {ok, #{ name := binary(), category := binary() | atom() }}  import as this resource
+%%   {ok, #{ name := binary() }}                                  link to this existing resource
+%%   skip                                                         ignore the term
+%%   undefined                                                    use the default mapping
+-record(import_bolt_taxonomy, {
+    taxonomy :: map(),
+    options :: map()
+}).
+
+%% @doc Change the properties and edges of an imported item. Sent with
+%% z_notifier:foldl/3. The accumulator is
+%% #{ props := map(), edges := [ {Predicate :: binary() | atom(), ObjectName :: binary()} ] }.
+%% `names' maps Bolt content ids to the resource names chosen for them.
+-record(import_bolt_props, {
+    content :: map(),
+    name :: binary(),
+    category :: binary() | atom(),
+    names :: #{ integer() => binary() },
+    options :: map()
+}).

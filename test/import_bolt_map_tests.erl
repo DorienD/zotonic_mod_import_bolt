@@ -1,0 +1,104 @@
+%% @doc Tests for the default mapping of Bolt records to Zotonic properties.
+-module(import_bolt_map_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+-include_lib("zotonic_core/include/zotonic.hrl").
+
+% Language lookups need the job queue that Zotonic starts.
+map_test_() ->
+    {setup, fun setup/0, [
+        fun default_options/0,
+        fun resource/0,
+        fun props/0,
+        fun status/0,
+        fun publication_start_fallback/0,
+        fun edges/0,
+        fun helpers/0
+    ]}.
+
+setup() ->
+    {ok, _} = application:ensure_all_started(jobs),
+    {ok, _} = application:ensure_all_started(qdate),
+    case jobs:queue_info(zotonic_singular_job) of
+        undefined -> jobs:add_queue(zotonic_singular_job, [ {regulators, [ {counter, [ {limit, 1} ]} ]} ]);
+        _ -> ok
+    end.
+
+field(Name, Values) ->
+    #{ id => 1, name => Name, type => <<"text">>, sortorder => 0, values => Values, children => [] }.
+
+content() ->
+    #{
+        id => 7,
+        content_type => <<"pages">>,
+        status => <<"published">>,
+        author_id => 1,
+        created_at => {{2021, 3, 21}, {17, 0, 0}},
+        modified_at => undefined,
+        published_at => {{2021, 7, 1}, {12, 0, 0}},
+        depublished_at => undefined,
+        fields => #{
+            <<"heading">> => field(<<"heading">>, #{ <<"en">> => [ <<"About me">> ], <<"nl">> => [ <<"Over mij">> ] }),
+            <<"teaser">> => field(<<"teaser">>, #{ <<"en">> => [ <<"<p>Hello &amp; welcome</p>">> ], <<"nl">> => [ <<"">> ] }),
+            <<"content">> => field(<<"content">>, #{ <<"en">> => [ <<"<p>Body</p>">> ], <<"xx_YY">> => [ <<"?">> ] }),
+            <<"rating">> => field(<<"rating">>, #{ <<"en">> => [ <<"75">> ] })
+        },
+        taxonomies => [ #{ id => 3, type => <<"categories">>, slug => <<"card-games">>, name => <<"Card games">>, sortorder => 0 } ],
+        relations => [ 9, 8 ]
+    }.
+
+options() ->
+    import_bolt_map:options(#{ timezone => <<"Europe/Amsterdam">>, categories => #{ <<"pages">> => <<"article">> } }).
+
+default_options() ->
+    ?assertMatch(#{ timezone := <<"UTC">>, default_locale := <<"en">>, categories := #{}, reimport_deleted := false },
+                 import_bolt_map:options(#{})).
+
+resource() ->
+    ?assertEqual(#{ name => <<"bolt_pages_7">>, category => <<"article">> },
+                 import_bolt_map:resource(content(), options())),
+    ?assertEqual(#{ name => <<"bolt_pages_7">>, category => <<"text">> },
+                 import_bolt_map:resource(content(), import_bolt_map:options(#{}))),
+    ?assertEqual(#{ name => <<"bolt_categories_card_games">>, category => <<"keyword">> },
+                 import_bolt_map:taxonomy_resource(hd(maps:get(taxonomies, content())), options())).
+
+props() ->
+    Props = import_bolt_map:props(content(), options()),
+    ?assertEqual(#trans{ tr = [ {en, <<"About me">>}, {nl, <<"Over mij">>} ] }, maps:get(<<"title">>, Props)),
+    % HTML removed and entities decoded; empty Dutch teaser left out
+    ?assertEqual(#trans{ tr = [ {en, <<"Hello & welcome">>} ] }, maps:get(<<"summary">>, Props)),
+    % Unknown locale left out
+    ?assertEqual(#trans{ tr = [ {en, <<"<p>Body</p>">>} ] }, maps:get(<<"body">>, Props)),
+    ?assertEqual([ en, nl ], maps:get(<<"language">>, Props)),
+    ?assertEqual(true, maps:get(<<"is_published">>, Props)),
+    ?assertEqual(false, maps:get(<<"is_protected">>, Props)),
+    % Amsterdam summer time is UTC+2, winter time UTC+1
+    ?assertEqual({{2021, 7, 1}, {10, 0, 0}}, maps:get(<<"publication_start">>, Props)),
+    ?assertEqual({{2021, 3, 21}, {16, 0, 0}}, maps:get(<<"created">>, Props)),
+    ?assertEqual({{2021, 3, 21}, {16, 0, 0}}, maps:get(<<"modified">>, Props)),
+    ?assertNot(maps:is_key(<<"publication_end">>, Props)),
+    ?assertNot(maps:is_key(<<"rating">>, Props)).
+
+status() ->
+    Props = fun(S) -> maps:get(<<"is_published">>, import_bolt_map:props((content())#{ status => S }, options())) end,
+    ?assertEqual([ true, true, false, false ], [ Props(S) || S <- [ <<"published">>, <<"timed">>, <<"held">>, <<"draft">> ] ]).
+
+publication_start_fallback() ->
+    Props = import_bolt_map:props((content())#{ published_at => undefined }, import_bolt_map:options(#{})),
+    ?assertEqual({{2021, 3, 21}, {17, 0, 0}}, maps:get(<<"publication_start">>, Props)).
+
+edges() ->
+    Names = #{ 9 => <<"bolt_pages_9">>, {taxonomy, 3} => <<"bolt_categories_card_games">> },
+    ?assertEqual([ {<<"subject">>, <<"bolt_categories_card_games">>}, {<<"relation">>, <<"bolt_pages_9">>} ],
+                 import_bolt_map:edges(content(), Names, options())).
+
+helpers() ->
+    Rating = import_bolt_map:field(<<"rating">>, content()),
+    ?assertEqual(<<"75">>, import_bolt_map:value(Rating, options())),
+    ?assertEqual(undefined, import_bolt_map:value(import_bolt_map:field(<<"nope">>, content()), options())),
+    ?assertEqual(<<"x">>, import_bolt_map:unwrap([ <<"x">> ])),
+    ?assertEqual(undefined, import_bolt_map:unwrap([])),
+    ?assertEqual([ 1, 2 ], import_bolt_map:unwrap([ 1, 2 ])),
+    ?assertEqual(#{ <<"media">> => 1 }, import_bolt_map:unwrap(#{ <<"media">> => 1 })),
+    ?assertEqual(undefined, import_bolt_map:text(field(<<"t">>, #{ <<"en">> => [ <<"  ">> ] }), options())),
+    ?assertEqual(#trans{ tr = [ {nl, <<"Hoi">>} ] }, import_bolt_map:text(field(<<"t">>, #{ <<"nl_NL">> => [ <<"Hoi">> ] }), options())).
