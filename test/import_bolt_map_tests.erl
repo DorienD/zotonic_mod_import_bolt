@@ -20,7 +20,9 @@ map_test_() ->
         fun image/0,
         fun embeds/0,
         fun video_url/0,
-        fun default_media/0
+        fun default_media/0,
+        fun paths/0,
+        fun taxonomy_paths/0
     ]}.
 
 setup() ->
@@ -184,3 +186,35 @@ default_media() ->
         props => #{ <<"title">> => <<"About">> }
     } ], import_bolt_map:media(Content, <<"About">>, files_options())),
     ?assertEqual([], import_bolt_map:media(Content, <<"About">>, options())).
+
+with_slug(Slug) ->
+    C = content(),
+    C#{ fields => (maps:get(fields, C))#{ <<"slug">> => field(<<"slug">>, #{ <<"en">> => [ Slug ] }) } }.
+
+paths() ->
+    Opts = import_bolt_map:options(#{ singular_slugs => #{ <<"pages">> => <<"page">> }, viewless => [ <<"quotes">> ] }),
+    ?assertEqual([ <<"/page/about">>, <<"/pages/about">> ], import_bolt_map:paths(with_slug(<<"about">>), Opts)),
+    % Without singular slug only the content type
+    ?assertEqual([ <<"/pages/about">> ], import_bolt_map:paths(with_slug(<<"about">>), import_bolt_map:options(#{}))),
+    % No slug: the content type path (Bolt's `/linktree/')
+    ?assertEqual([ <<"/page">>, <<"/pages">> ], import_bolt_map:paths(with_slug(<<>>), Opts)),
+    ?assertEqual([ <<"/page">>, <<"/pages">> ], import_bolt_map:paths(content(), Opts)),
+    % Viewless content types have no pages
+    ?assertEqual([], import_bolt_map:paths((with_slug(<<"q">>))#{ content_type => <<"quotes">> }, Opts)),
+    % Slugs that need encoding or could break a line are left out
+    ?assertEqual([], import_bolt_map:paths(with_slug(<<"café"/utf8>>), Opts)),
+    ?assertEqual([], import_bolt_map:paths(with_slug(<<"a\n/b">>), Opts)),
+    ?assertEqual([], import_bolt_map:paths(with_slug(<<"about\n">>), Opts)),
+    ?assertEqual([], import_bolt_map:paths(with_slug(<<"..">>), Opts)),
+    % The default props include them
+    #{ <<"alternative_uris">> := Uris } = import_bolt_map:props(with_slug(<<"about">>), Opts),
+    ?assertEqual(<<"/page/about\n/pages/about">>, Uris),
+    ?assertNot(maps:is_key(<<"alternative_uris">>, import_bolt_map:props((with_slug(<<"q">>))#{ content_type => <<"quotes">> }, Opts))).
+
+taxonomy_paths() ->
+    Opts = import_bolt_map:options(#{ singular_slugs => #{ <<"categories">> => <<"category">> } }),
+    [ T ] = maps:get(taxonomies, content()),
+    ?assertEqual([ <<"/categories/card-games">>, <<"/category/card-games">> ], import_bolt_map:taxonomy_paths(T, Opts)),
+    ?assertEqual([], import_bolt_map:taxonomy_paths(T#{ slug => <<>> }, Opts)),
+    ?assertEqual(undefined, import_bolt_map:alternative_uris([])),
+    ?assertEqual(<<"/a\n/b">>, import_bolt_map:alternative_uris([ <<"/b">>, <<"/a">>, <<"/b">> ])).

@@ -20,6 +20,9 @@
 %%       when the site mapping asks for it (`update_existing'). The first
 %%       import then sets all mapped properties.</li>
 %%   <li>Edges are added, never removed.</li>
+%%   <li>The old Bolt paths of items and taxonomy terms are saved in
+%%       `alternative_uris'; `mod_alternative_uris' redirects them (301) to
+%%       the new page. See `import_bolt_map:paths/2'.</li>
 %%   <li>Media (images from Bolt's `files' folder, YouTube and Vimeo videos)
 %%       become media resources linked from the item. A file is downloaded
 %%       when the resource has no medium yet or Bolt's source changed
@@ -105,6 +108,16 @@ import(Filename, Options, Context) ->
 
 import_data(Data, Opts, Context) ->
     ContextSudo = z_acl:sudo(Context),
+    case z_module_manager:active(mod_alternative_uris, ContextSudo) of
+        true ->
+            ok;
+        false ->
+            ?LOG_WARNING(#{
+                in => zotonic_mod_import_bolt,
+                text => <<"mod_alternative_uris is not enabled: old Bolt paths are saved but not redirected">>,
+                result => warning
+            })
+    end,
     {#datamodel{ resources = Rscs, edges = Edges, media = Media }, Report} = datamodel(Data, Opts, ContextSudo),
     {Keep, Deleted} = case maps:get(reimport_deleted, Opts) of
         true -> {Rscs, []};
@@ -155,10 +168,7 @@ datamodel(#{ content := Content, taxonomies := Taxonomies }, Opts, Context) ->
     Names = maps:from_list(
         [ {Id, Name} || {#{ id := Id }, #{ name := Name }} <- Items ]
         ++ [ {{taxonomy, Id}, Name} || {#{ id := Id }, #{ name := Name }} <- Terms ]),
-    TermRscs = [
-        {Name, Cat, import_bolt_map:taxonomy_props(T, Opts)}
-        || {T, #{ name := Name, category := Cat }} <- Terms
-    ],
+    TermRscs = term_resources(Terms, Opts),
     Mapped = [ content_props(C, R, Names, Opts, Context) || {C, R} <- Items ],
     ContentRscs = [ {Name, Cat, Props} || {Name, Cat, Props, _Edges, _Media} <- Mapped ],
     Media = unique_media([ M || {_, _, _, _, Ms} <- Mapped, M <- Ms ]),
@@ -170,7 +180,7 @@ datamodel(#{ content := Content, taxonomies := Taxonomies }, Opts, Context) ->
         edges = Edges
     },
     Report = #{
-        update_existing => [ Name || {_, #{ name := Name, update_existing := true }} <- Items ],
+        update_existing => lists:usort([ Name || {_, #{ name := Name, update_existing := true }} <- Items ++ Terms ]),
         content => length(Content),
         content_mapped => length(Items),
         content_skipped => length(Content) - length(Items),
@@ -204,6 +214,37 @@ taxonomy_resource(Taxonomy, Opts, Context) ->
         undefined ->
             {true, {Taxonomy, import_bolt_map:taxonomy_resource(Taxonomy, Opts)}}
     end.
+
+%% Several Bolt terms can map to one resource, for example a misspelt and a
+%% corrected slug; their old paths are combined. A term with a category is a
+%% resource of the import. A term linked to an existing resource only sets
+%% the old paths of that resource, and only with `update_existing'.
+term_resources(Terms, Opts) ->
+    Grouped = lists:foldl(
+        fun({T, #{ name := Name } = R}, Acc) ->
+            maps:update_with(Name, fun({R0, Ts}) -> {R0, [ T | Ts ]} end, {R, [ T ]}, Acc)
+        end,
+        #{},
+        Terms),
+    lists:filtermap(
+        fun({Name, {R, Ts0}}) ->
+            [ T | _ ] = Ts = lists:reverse(Ts0),
+            Paths = lists:flatmap(fun(T1) -> import_bolt_map:taxonomy_paths(T1, Opts) end, Ts),
+            Uris = import_bolt_map:alternative_uris(Paths),
+            case R of
+                #{ category := Cat } ->
+                    Props = import_bolt_map:taxonomy_props(T, Opts),
+                    {true, {Name, Cat, with_uris(Uris, Props)}};
+                #{ update_existing := true } when Uris =/= undefined ->
+                    {true, {Name, undefined, #{ <<"alternative_uris">> => Uris }}};
+                _ ->
+                    false
+            end
+        end,
+        lists:sort(maps:to_list(Grouped))).
+
+with_uris(undefined, Props) -> Props;
+with_uris(Uris, Props) -> Props#{ <<"alternative_uris">> => Uris }.
 
 content_props(Content, #{ name := Name, category := Cat }, Names, Opts, Context) ->
     Props0 = import_bolt_map:props(Content, Opts),

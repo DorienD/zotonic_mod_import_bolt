@@ -15,6 +15,8 @@
 %%       `modified_at' to `created' and `modified'</li>
 %%   <li>the locales with a title, body or summary to `language'</li>
 %%   <li>taxonomy terms to `subject' edges, relations to `relation' edges</li>
+%%   <li>the old Bolt paths (`/<contenttype>/<slug>') to `alternative_uris',
+%%       which `mod_alternative_uris' redirects to the new page</li>
 %% </ul>
 %%
 %% Images, embeds, collections and other fields are left to the site mapping.
@@ -44,6 +46,9 @@
     props/2,
     edges/3,
     media/3,
+    paths/2,
+    taxonomy_paths/2,
+    alternative_uris/1,
 
     field/2,
     text/2,
@@ -74,6 +79,8 @@
     reimport_deleted := boolean(),
     files_url := binary() | undefined,
     keep_image_location := boolean(),
+    singular_slugs := #{ binary() => binary() },
+    viewless := [ binary() ],
     prefix => binary()
 }.
 
@@ -106,6 +113,13 @@
 %%       it is set.</li>
 %%   <li>`keep_image_location': keep the GPS position that mod_media_exif
 %%       reads from photos, default `false' (removed)</li>
+%%   <li>`singular_slugs': the singular slug of Bolt content types and
+%%       taxonomies, for example `#{<<"reviews">> => <<"review">>}', from
+%%       Bolt's `contenttypes.yaml' and `taxonomy.yaml'. Bolt serves items at
+%%       both slugs; without a singular slug only the plural one is
+%%       redirected. Default `#{}'.</li>
+%%   <li>`viewless': content types without pages in Bolt (`viewless: true'),
+%%       which get no old paths. Default `[]'.</li>
 %%   <li>`prefix': the Bolt table prefix, default `<<"bolt_">>'</li>
 %% </ul>
 -spec options(Options) -> options()
@@ -119,7 +133,9 @@ options(Options) ->
             categories => #{},
             reimport_deleted => false,
             files_url => undefined,
-            keep_image_location => false
+            keep_image_location => false,
+            singular_slugs => #{},
+            viewless => []
         },
         Options).
 
@@ -186,7 +202,8 @@ props(#{ fields := Fields } = Content, #{ timezone := Tz } = Options) ->
         <<"publication_end">> => datetime(maps:get(depublished_at, Content), Tz),
         <<"created">> => Created,
         <<"modified">> => first_defined([ Modified, Created ]),
-        <<"is_protected">> => false
+        <<"is_protected">> => false,
+        <<"alternative_uris">> => alternative_uris(paths(Content, Options))
     },
     maps:filter(fun(_K, V) -> V =/= undefined andalso V =/= [] end, Props).
 
@@ -225,6 +242,52 @@ media(Content, Title, Options) ->
         _ ->
             []
     end.
+
+%% @doc The paths of a content item on the Bolt site, without language
+%% prefix: `/<contenttype>/<slug>' with the plural and the singular slug of
+%% the content type. An item without slug gets `/<contenttype>' (Bolt's
+%% `/<contenttype>/', Zotonic drops the trailing slash). Bolt also served
+%% these paths with `/<locale>' in front; Zotonic removes the language
+%% prefix before it looks up an old path, so one path covers all languages.
+%% Viewless content types and slugs with other characters than letters,
+%% digits, `-', `_', `.' and `~' give no paths.
+-spec paths(Content, Options) -> [ binary() ]
+    when
+        Content :: import_bolt_content:content(),
+        Options :: options().
+paths(#{ content_type := Type } = Content, #{ viewless := Viewless } = Options) ->
+    case lists:member(Type, Viewless) of
+        true ->
+            [];
+        false ->
+            Slug = case value(field(<<"slug">>, Content), Options) of
+                S when is_binary(S) -> S;
+                _ -> <<>>
+            end,
+            type_paths(Type, Slug, Options)
+    end.
+
+%% @doc The paths of a taxonomy term on the Bolt site:
+%% `/<taxonomy>/<slug>', with the plural and the singular slug of the
+%% taxonomy. See `paths/2'.
+-spec taxonomy_paths(Taxonomy, Options) -> [ binary() ]
+    when
+        Taxonomy :: import_bolt_content:taxonomy(),
+        Options :: options().
+taxonomy_paths(#{ type := Type, slug := Slug }, Options) when Slug =/= <<>> ->
+    type_paths(Type, Slug, Options);
+taxonomy_paths(_Taxonomy, _Options) ->
+    [].
+
+%% @doc The value of the `alternative_uris' property: one path per line,
+%% sorted, or `undefined' without paths.
+-spec alternative_uris(Paths) -> binary() | undefined
+    when
+        Paths :: [ binary() ].
+alternative_uris([]) ->
+    undefined;
+alternative_uris(Paths) ->
+    iolist_to_binary(lists:join(<<"\n">>, lists:usort(Paths))).
 
 
 %% Helpers for site mappings
@@ -520,9 +583,24 @@ first_value(Values) ->
         [] -> undefined
     end.
 
+type_paths(Type, Slug, #{ singular_slugs := Singular }) ->
+    Types = lists:usort([ Type, maps:get(Type, Singular, Type) ]),
+    case is_path_segment(Slug) andalso lists:all(fun is_path_segment/1, Types) of
+        true when Slug =:= <<>> -> [ <<"/", T/binary>> || T <- Types ];
+        true -> [ <<"/", T/binary, "/", Slug/binary>> || T <- Types ];
+        false -> []
+    end.
+
+%% Unreserved URL characters only (not `.' or `..'), so the path needs no
+%% encoding and is one line of `alternative_uris'.
+is_path_segment(<<".">>) -> false;
+is_path_segment(<<"..">>) -> false;
+is_path_segment(S) ->
+    re:run(S, <<"^[A-Za-z0-9._~-]*\\z">>) =/= nomatch.
+
 %% A relative path of plain segments, ending in an image extension.
 is_image_path(Filename) ->
-    re:run(Filename, <<"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\\.(jpe?g|png|webp|gif)$">>, [ caseless ]) =/= nomatch
+    re:run(Filename, <<"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\\.(jpe?g|png|webp|gif)\\z">>, [ caseless ]) =/= nomatch
         andalso binary:match(Filename, <<"..">>) =:= nomatch.
 
 first_field(Names, Fields) ->

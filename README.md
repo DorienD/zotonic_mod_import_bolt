@@ -70,6 +70,7 @@ How it works:
   video embeds (Bolt's embed HTML is never used). A medium is only fetched
   again when Bolt's source changes. The GPS position that `mod_media_exif`
   reads from photos is removed, unless `keep_image_location` is set.
+- Old URLs: see "Redirects" below.
 
 The import does not save through `z_datamodel:manage/3` (as the WordPress
 import does): `z_datamodel` keeps its record of installed values escaped
@@ -86,6 +87,8 @@ Options:
 | `reimport_deleted` | `false` | Import items again that were deleted in Zotonic |
 | `files_url` | `undefined` | Base URL of Bolt's `files` folder, for example `<<"https://example.com/files/">>`; images are only imported when set |
 | `keep_image_location` | `false` | Keep the GPS position of photos |
+| `singular_slugs` | `#{}` | Singular slug of content types and taxonomies, for example `#{ <<"reviews">> => <<"review">>, <<"categories">> => <<"category">> }` (from `contenttypes.yaml` and `taxonomy.yaml`) |
+| `viewless` | `[]` | Content types with `viewless: true` in Bolt; they get no old paths |
 | `prefix` | `<<"bolt_">>` | Bolt table prefix |
 
 By default the `image` field becomes a `depiction` named
@@ -101,6 +104,51 @@ edges, Bolt relations `relation` edges. Bolt locales map to the main language
 `m_import_bolt:datamodel/3` builds the datamodel without changing anything,
 to check a mapping first.
 
+## Redirects
+
+Enable `mod_alternative_uris` (Marc Worrell's module) to redirect old Bolt
+URLs. The import writes the old paths of each item and taxonomy term to the
+resource's `alternative_uris` property, one per line; the module redirects
+them with a 301 to the resource's page URL. Editors see and can change them
+in the **Advanced** panel. The lookup table is filled when the resource is
+pivoted, so redirects start working a few minutes after an import.
+
+- Items: `/<contenttype>/<slug>`, with the plural and the singular slug
+  (Bolt serves both). An item without slug gets `/<contenttype>`. Viewless
+  content types get none.
+- Taxonomy terms: `/<taxonomy>/<slug>`, both slugs. A term linked to an
+  existing resource only adds its paths with `update_existing => true`.
+  Terms that map to the same resource add all their paths.
+- Language prefixes: Bolt also served `/<locale>/<contenttype>/<slug>`.
+  Zotonic's `mod_translation` removes the language prefix before the old
+  path is looked up, and the redirect goes to the page in that language.
+  Bolt URLs without prefix were in Bolt's default locale; Zotonic redirects
+  them to the page in the site's default language (the browser's language
+  is not used).
+
+**Known problem in `mod_alternative_uris` (December 2026).** Its pivot
+observer reads `alternative_uris` from the changed properties only. Any save
+that does not change that property, such as an editor changing the title,
+removes all redirects of the resource from the lookup table, and a new
+pivot does not restore them. Until that is fixed, the import itself also
+loses them: it saves its hashes in a second update.
+- Slugs with other characters than letters, digits, `-`, `_`, `.` and `~`
+  are left out; add their paths by hand.
+- Listing pages (`/<contenttype>`, `/<taxonomy>`) and the homepage are not
+  mapped: add their old paths to the site's own pages.
+
+**Bolt's pages content type (`/page/<slug>`).** Zotonic only looks up old
+paths when no dispatch rule matches. The standard `page` rule
+(`/page/<id>`) also matches `/page/about`, looks for a resource *named*
+`about` and gives a 404. Let the site's `page` rules accept only numeric ids:
+
+```erlang
+{page, ["page", {id, "^[0-9]+$"}],       controller_page, [ {template, {cat, "page.tpl"}} ]},
+{page, ["page", {id, "^[0-9]+$"}, slug], controller_page, [ {template, {cat, "page.tpl"}} ]},
+```
+
+Zotonic builds page URLs with the numeric id, so nothing else changes.
+
 ## Site mapping
 
 A site maps its own content types and fields by observing the notifications
@@ -110,7 +158,8 @@ in `include/mod_import_bolt.hrl`:
   `skip`. Add `update_existing => true` to import into an existing resource
   that the site installed.
 - `#import_bolt_taxonomy{}` (first): the resource of a taxonomy term. Without
-  a category, the term links to an existing resource.
+  a category, the term links to an existing resource; add
+  `update_existing => true` to also save the term's old paths there.
 - `#import_bolt_props{}` (foldl): change the properties, edges and media
   of an item. Media are maps with `name`, `category`, `predicate`, `source`
   (`{image, Url}` or `{video, Url}`), `props` and optionally

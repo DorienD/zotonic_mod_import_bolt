@@ -15,6 +15,8 @@
 %% z_notifier:first/2. Return:
 %%   {ok, #{ name := binary(), category := binary() | atom() }}  import as this resource
 %%   {ok, #{ name := binary() }}                                  link to this existing resource
+%%   {ok, #{ name := binary(), update_existing := true }}         link, and add the term's old
+%%                                                                Bolt paths to the resource
 %%   skip                                                         ignore the term
 %%   undefined                                                    use the default mapping
 -record(import_bolt_taxonomy, {
