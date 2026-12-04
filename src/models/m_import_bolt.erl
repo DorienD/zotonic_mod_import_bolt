@@ -2,15 +2,30 @@
 %% @copyright 2026 Dorien
 %% @doc Import a Bolt CMS 4 dump into Zotonic.
 %%
-%% The import builds a `#datamodel{}' and installs it with
-%% `z_datamodel:manage/3' as `mod_import_bolt', like the WordPress import:
+%% The mapped content is collected in a `#datamodel{}' (see `datamodel/3',
+%% which changes nothing) and then saved resource by resource:
 %%
 %% <ul>
-%%   <li>Running the import again updates changed items and adds new ones.</li>
-%%   <li>Properties changed by an editor in Zotonic are kept (`managed_props').</li>
+%%   <li>New items are created, named and marked as installed by
+%%       `mod_import_bolt'.</li>
+%%   <li>Running the import again updates what changed in Bolt and adds new
+%%       items.</li>
+%%   <li>A property an editor changed in Zotonic is kept. For each imported
+%%       property the import remembers a hash of the value as saved in the
+%%       database (`import_bolt_hashes'); a property is only overwritten
+%%       while its value still has that hash.</li>
 %%   <li>Items that an editor deleted in Zotonic are not imported again,
 %%       unless the option `reimport_deleted' is set.</li>
+%%   <li>Existing resources that another module installed are only updated
+%%       when the site mapping asks for it (`update_existing'). The first
+%%       import then sets all mapped properties.</li>
+%%   <li>Edges are added, never removed.</li>
 %% </ul>
+%%
+%% `z_datamodel:manage/3' is not used to save: it stores its own record of
+%% the installed values escaped once more than the database values, so texts
+%% with `&' or an apostrophe would count as changed by an editor and never
+%% be updated again.
 %%
 %% Sites map their own content types and fields with the notifications in
 %% `include/mod_import_bolt.hrl'. Start an import from `bin/zotonic shell':
@@ -49,6 +64,7 @@
 -include("../../include/mod_import_bolt.hrl").
 
 -define(MODULE_NAME, mod_import_bolt).
+-define(HASHES, <<"import_bolt_hashes">>).
 
 %% @doc Nothing is exposed to templates or the API.
 -spec m_get(Path, Msg, Context) -> {error, unknown_path}
@@ -81,18 +97,28 @@ import(Filename, Options, Context) ->
     end.
 
 import_data(Data, Opts, Context) ->
-    {#datamodel{ resources = Rscs } = Datamodel, Report} = datamodel(Data, Opts, Context),
+    ContextSudo = z_acl:sudo(Context),
+    {#datamodel{ resources = Rscs, edges = Edges }, Report} = datamodel(Data, Opts, ContextSudo),
     {Keep, Deleted} = case maps:get(reimport_deleted, Opts) of
         true -> {Rscs, []};
-        false -> lists:partition(fun({Name, _, _}) -> not is_deleted(Name, Context) end, Rscs)
+        false -> lists:partition(fun({Name, _, _}) -> not is_deleted(Name, ContextSudo) end, Rscs)
     end,
-    Existing = [ N || {N, _, _} <- Keep, m_rsc:rid(N, Context) =/= undefined ],
-    ok = z_datamodel:manage(?MODULE_NAME, Datamodel#datamodel{ resources = Keep }, Context),
+    UpdateNames = maps:get(update_existing, Report),
+    Results = [
+        {Name, save(Name, Cat, Props, lists:member(Name, UpdateNames), ContextSudo)}
+        || {Name, Cat, Props} <- Keep
+    ],
+    EdgesAdded = length([ E || E <- Edges, add_edge(E, ContextSudo) =:= added ]),
+    Names = fun(R) -> [ N || {N, R1} <- Results, R1 =:= R ] end,
     Result = Report#{
         resources => length(Keep),
-        created => length(Keep) - length(Existing),
-        existing => length(Existing),
-        skipped_deleted => [ N || {N, _, _} <- Deleted ]
+        created => length(Names(created)),
+        updated => Names(updated),
+        unchanged => length(Names(unchanged)),
+        skipped_other_module => Names(other_module),
+        skipped_error => Names(error),
+        skipped_deleted => [ N || {N, _, _} <- Deleted ],
+        edges_added => EdgesAdded
     },
     ?LOG_INFO(#{
         in => zotonic_mod_import_bolt,
@@ -100,7 +126,9 @@ import_data(Data, Opts, Context) ->
         result => ok,
         resources => length(Keep),
         created => maps:get(created, Result),
-        skipped_deleted => length(Deleted)
+        updated => length(maps:get(updated, Result)),
+        skipped_deleted => length(Deleted),
+        edges_added => EdgesAdded
     }),
     {ok, Result}.
 
@@ -130,6 +158,7 @@ datamodel(#{ content := Content, taxonomies := Taxonomies }, Opts, Context) ->
         edges = Edges
     },
     Report = #{
+        update_existing => [ Name || {_, #{ name := Name, update_existing := true }} <- Items ],
         content => length(Content),
         content_mapped => length(Items),
         content_skipped => length(Content) - length(Items),
@@ -177,6 +206,130 @@ content_props(Content, #{ name := Name, category := Cat }, Names, Opts, Context)
     },
     #{ props := Props, edges := Edges } = z_notifier:foldl(Notification, Acc0, Context),
     {Name, Cat, Props, Edges}.
+
+
+%% Saving
+
+%% Create or update one resource. Returns created, updated, unchanged,
+%% other_module (installed by another module, not asked to update) or error.
+save(Name, Cat, Props, IsUpdateExisting, Context) ->
+    case m_rsc:rid(Name, Context) of
+        undefined ->
+            create(Name, Cat, Props, Context);
+        Id ->
+            IsOurs = m_rsc:p_no_acl(Id, <<"installed_by">>, Context) =:= atom_to_binary(?MODULE_NAME),
+            case IsOurs orelse IsUpdateExisting of
+                true -> update(Id, Props, Context);
+                false -> other_module
+            end
+    end.
+
+create(Name, Cat, Props, Context) ->
+    case m_category:name_to_id(Cat, Context) of
+        {ok, CatId} ->
+            Insert = maps:merge(
+                #{
+                    <<"is_published">> => true,
+                    <<"is_protected">> => false,
+                    <<"is_dependent">> => false
+                },
+                Props#{
+                    <<"name">> => Name,
+                    <<"category_id">> => CatId,
+                    <<"installed_by">> => atom_to_binary(?MODULE_NAME)
+                }),
+            case m_rsc_update:update(insert_rsc, Insert, [ {is_import, true} ], Context) of
+                {ok, Id} ->
+                    ok = store_hashes(Id, undefined, maps:keys(Props), Context),
+                    created;
+                {error, Reason} ->
+                    ?LOG_ERROR(#{
+                        in => zotonic_mod_import_bolt,
+                        text => <<"Bolt import could not create resource">>,
+                        result => error,
+                        reason => Reason,
+                        name => Name
+                    }),
+                    error
+            end;
+        {error, _} ->
+            ?LOG_WARNING(#{
+                in => zotonic_mod_import_bolt,
+                text => <<"Bolt import skipped resource, category does not exist">>,
+                result => error,
+                reason => unknown_category,
+                name => Name,
+                category => Cat
+            }),
+            error
+    end.
+
+%% Update an existing resource. A property is set when the resource has no
+%% hashes yet (first import), or when its value still has the hash of the
+%% previous import (the editor did not change it).
+update(Id, Props, Context) ->
+    Hashes = case m_rsc:p_no_acl(Id, ?HASHES, Context) of
+        #{} = H -> H;
+        _ -> undefined
+    end,
+    Update = maps:filter(
+        fun(K, _V) -> is_import_value(Hashes, K, m_rsc:p_no_acl(Id, K, Context)) end,
+        Props),
+    Before = m_rsc:p_no_acl(Id, <<"version">>, Context),
+    case m_rsc_update:update(Id, Update, [ {is_import, true} ], Context) of
+        {ok, Id} ->
+            ok = store_hashes(Id, Hashes, maps:keys(Update), Context),
+            case m_rsc:p_no_acl(Id, <<"version">>, Context) of
+                Before -> unchanged;
+                _ -> updated
+            end;
+        {error, Reason} ->
+            ?LOG_ERROR(#{
+                in => zotonic_mod_import_bolt,
+                text => <<"Bolt import could not update resource">>,
+                result => error,
+                reason => Reason,
+                rsc_id => Id
+            }),
+            error
+    end.
+
+%% Remember the hashes of the saved values, as read back from the database.
+store_hashes(Id, Hashes, Keys, Context) ->
+    Old = case Hashes of undefined -> #{}; _ -> Hashes end,
+    New = maps:merge(Old, maps:from_list([ {K, hash(m_rsc:p_no_acl(Id, K, Context))} || K <- Keys ])),
+    case New =:= Hashes of
+        true ->
+            ok;
+        false ->
+            {ok, Id} = m_rsc_update:update(Id, #{ ?HASHES => New }, [ {is_import, true} ], Context),
+            ok
+    end.
+
+add_edge({Subject, Predicate, Object}, Context) ->
+    case {m_rsc:rid(Subject, Context), m_predicate:name_to_id(Predicate, Context), m_rsc:rid(Object, Context)} of
+        {SId, {ok, PId}, OId} when is_integer(SId), is_integer(OId) ->
+            case m_edge:get_id(SId, PId, OId, Context) of
+                undefined ->
+                    {ok, _} = m_edge:insert(SId, PId, OId, Context),
+                    added;
+                _EdgeId ->
+                    exists
+            end;
+        _ ->
+            missing
+    end.
+
+is_import_value(undefined, _K, _DbValue) ->
+    true;
+is_import_value(Hashes, K, DbValue) ->
+    case maps:find(K, Hashes) of
+        {ok, Hash} -> hash(DbValue) =:= Hash;
+        error -> DbValue =:= undefined
+    end.
+
+hash(Value) ->
+    binary:encode_hex(crypto:hash(sha256, term_to_binary(Value, [ deterministic ])), lowercase).
 
 
 %% Deleted resources

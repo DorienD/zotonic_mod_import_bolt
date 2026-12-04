@@ -13,7 +13,10 @@ map_test_() ->
         fun status/0,
         fun publication_start_fallback/0,
         fun edges/0,
-        fun helpers/0
+        fun helpers/0,
+        fun plain_text/0,
+        fun clean_html/0,
+        fun url/0
     ]}.
 
 setup() ->
@@ -102,3 +105,25 @@ helpers() ->
     ?assertEqual(#{ <<"media">> => 1 }, import_bolt_map:unwrap(#{ <<"media">> => 1 })),
     ?assertEqual(undefined, import_bolt_map:text(field(<<"t">>, #{ <<"en">> => [ <<"  ">> ] }), options())),
     ?assertEqual(#trans{ tr = [ {nl, <<"Hoi">>} ] }, import_bolt_map:text(field(<<"t">>, #{ <<"nl_NL">> => [ <<"Hoi">> ] }), options())).
+
+plain_text() ->
+    Text = (field(<<"designers">>, #{ <<"en">> => [ <<"J. Stegmaier &amp; A. Stone">> ] })),
+    ?assertEqual(<<"J. Stegmaier & A. Stone">>, import_bolt_map:value(Text, options())),
+    ?assertEqual(#trans{ tr = [ {en, <<"J. Stegmaier & A. Stone">>} ] }, import_bolt_map:text(Text, options())),
+    % HTML fields are kept as they are
+    Html = (field(<<"body">>, #{ <<"en">> => [ <<"<p>A &amp; B</p>">> ] }))#{ type => <<"redactor">> },
+    ?assertEqual(#trans{ tr = [ {en, <<"<p>A &amp; B</p>">>} ] }, import_bolt_map:html(Html, options())).
+
+clean_html() ->
+    ?assertEqual(<<"<p>Hello world</p>\n<p>Next</p>">>,
+                 import_bolt_map:clean_html(<<"<p><span style=\"font-size: 1em;\">Hello</span> world</p>\r\n<p> &nbsp;</p><p>Next</p>\n">>)),
+    Empty = (field(<<"body">>, #{ <<"en">> => [ <<"<p></p>">> ], <<"nl">> => [ <<"<p>Hoi</p>">> ] }))#{ type => <<"redactor">> },
+    ?assertEqual(#trans{ tr = [ {nl, <<"<p>Hoi</p>">>} ] }, import_bolt_map:html(Empty, options())).
+
+url() ->
+    Url = fun(V) -> import_bolt_map:url(field(<<"link">>, #{ <<"en">> => [ V ] }), options()) end,
+    ?assertEqual(<<"https://example.com/?a=1&b=2">>, Url(<<" https://example.com/?a=1&amp;b=2 ">>)),
+    ?assertEqual(<<"mailto:lotte@example.com">>, Url(<<"mailto:lotte@example.com">>)),
+    ?assertEqual(undefined, Url(<<"javascript:alert(1)">>)),
+    ?assertEqual(undefined, Url(<<"www.example.com">>)),
+    ?assertEqual(undefined, Url(<<"">>)).

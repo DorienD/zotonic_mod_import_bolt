@@ -2,8 +2,8 @@
 
 Import content from a [Bolt CMS](https://boltcms.io) 4 site into Zotonic.
 
-Status: in development. Reading a dump and importing the standard fields
-work; media, redirects and an admin panel follow.
+Status: in development. Reading a dump and importing content work; media,
+redirects and an admin panel follow.
 Built and tested against Bolt 4.2.6. Bolt 3 uses a different database layout
 and is not supported.
 
@@ -45,18 +45,31 @@ m_import_bolt:import("/path/to/bolt.sql", #{ timezone => <<"Europe/Amsterdam">> 
                      z_acl:sudo(z:c(mysite))).
 ```
 
-The import uses `z_datamodel`, like the WordPress import:
+How it works:
 
 - Each Bolt item becomes a resource named `bolt_<contenttype>_<id>`, each
-  taxonomy term a keyword named `bolt_<taxonomytype>_<slug>`. Imported
-  resources can be deleted (`is_protected` is false).
+  taxonomy term a keyword named `bolt_<taxonomytype>_<slug>`, unless the
+  site mapping chooses other names. Imported resources can be deleted
+  (`is_protected` is false).
 - Running the import again updates what changed in Bolt and adds new items.
   A second run with the same dump changes nothing.
-- Properties an editor changed in Zotonic are kept.
+- Properties an editor changed in Zotonic are kept. For every imported
+  property the import keeps a hash of the value as saved
+  (`import_bolt_hashes`) and only overwrites a property while it still has
+  that value.
 - Items an editor deleted in Zotonic are not imported again. Use
   `reimport_deleted => true` to bring them back.
+- Resources that another module installed (such as a site's named pages)
+  are only updated when the site mapping returns `update_existing => true`.
+  The first import then sets all mapped properties.
 - Edges are only added, never removed. An edge an editor removed comes back
   on the next import.
+- A Bolt field that is emptied keeps its old value in Zotonic.
+
+The import does not save through `z_datamodel:manage/3` (as the WordPress
+import does): `z_datamodel` keeps its record of installed values escaped
+once more than the database, so texts with `&` or an apostrophe would count
+as changed by an editor and would never be updated again.
 
 Options:
 
@@ -69,8 +82,9 @@ Options:
 | `prefix` | `<<"bolt_">>` | Bolt table prefix |
 
 Standard fields: `title` (or `heading`), `teaser` (or `introduction`, as
-plain text) to `summary`, `body` (or `content`), status, publication and
-creation dates, and the languages with text. Taxonomy terms become `subject`
+plain text) to `summary`, `body` (or `content`, cleaned), status,
+publication and creation dates, and the languages with text. Bolt stores
+its plain text fields HTML-escaped (`&amp;`); they are unescaped. Taxonomy terms become `subject`
 edges, Bolt relations `relation` edges. Bolt locales map to the main language
 (`nl_NL` to `nl`).
 
@@ -83,12 +97,16 @@ A site maps its own content types and fields by observing the notifications
 in `include/mod_import_bolt.hrl`:
 
 - `#import_bolt_resource{}` (first): the name and category of an item, or
-  `skip`.
+  `skip`. Add `update_existing => true` to import into an existing resource
+  that the site installed.
 - `#import_bolt_taxonomy{}` (first): the resource of a taxonomy term. Without
   a category, the term links to an existing resource.
 - `#import_bolt_props{}` (foldl): change the properties and edges of an
-  item. The helpers in `import_bolt_map` (`field/2`, `text/2`, `html_text/2`,
-  `value/2`) read Bolt fields.
+  item. The helpers in `import_bolt_map` read Bolt fields: `field/2`,
+  `text/2` (translated text), `html/2` (translated HTML, cleaned of
+  Redactor's `<span style>` and empty paragraphs), `html_text/2` (HTML as
+  plain text), `value/2` (untranslated value) and `url/2` (only `http`,
+  `https` and `mailto`).
 
 Example, in the site module:
 

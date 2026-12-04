@@ -9,7 +9,7 @@
 %% <ul>
 %%   <li>`title' (or `heading') to `title'</li>
 %%   <li>`teaser' (or `introduction'), as plain text, to `summary'</li>
-%%   <li>`body' (or `content') to `body'</li>
+%%   <li>`body' (or `content'), cleaned with `clean_html/1', to `body'</li>
 %%   <li>status to `is_published'; `published_at' and `depublished_at' to
 %%       `publication_start' and `publication_end'; `created_at' and
 %%       `modified_at' to `created' and `modified'</li>
@@ -47,7 +47,10 @@
     field/2,
     text/2,
     html_text/2,
+    html/2,
     value/2,
+    url/2,
+    clean_html/1,
     unwrap/1,
     language/1,
     datetime/2
@@ -144,7 +147,7 @@ taxonomy_props(#{ name := Name }, #{ default_locale := Locale }) ->
 props(#{ fields := Fields } = Content, #{ timezone := Tz } = Options) ->
     Title = text(first_field(?TITLE_FIELDS, Fields), Options),
     Summary = html_text(first_field(?SUMMARY_FIELDS, Fields), Options),
-    Body = text(first_field(?BODY_FIELDS, Fields), Options),
+    Body = html(first_field(?BODY_FIELDS, Fields), Options),
     Created = datetime(maps:get(created_at, Content), Tz),
     Modified = datetime(maps:get(modified_at, Content), Tz),
     Published = datetime(maps:get(published_at, Content), Tz),
@@ -186,22 +189,23 @@ edges(#{ taxonomies := Taxonomies, relations := Relations }, Names, _Options) ->
 field(Name, #{ fields := Fields }) ->
     maps:get(Name, Fields, undefined).
 
-%% @doc A translated text from a field: a `#trans{}' with the non-empty
-%% values of the known languages, or `undefined'.
+%% @doc A translated text from a field: a `#trans{}' with the trimmed,
+%% non-empty values of the known languages, or `undefined'. Values of Bolt's
+%% plain text fields are unescaped (Bolt stores `&' as `&amp;').
 -spec text(Field, Options) -> #trans{} | undefined
     when
         Field :: import_bolt_content:field() | undefined,
         Options :: options().
 text(undefined, _Options) ->
     undefined;
-text(#{ values := Values }, _Options) ->
+text(#{ values := Values } = Field, _Options) ->
     Tr = lists:filtermap(
         fun({Locale, V}) ->
-            case {to_language(Locale), unwrap(V)} of
+            case {to_language(Locale), plain_text(Field, unwrap(V))} of
                 {{ok, Lang}, Text} when is_binary(Text) ->
                     case z_string:trim(Text) of
                         <<>> -> false;
-                        _ -> {true, {Lang, Text}}
+                        Trimmed -> {true, {Lang, Trimmed}}
                     end;
                 _ ->
                     false
@@ -239,23 +243,88 @@ html_text(Field, Options) ->
             end
     end.
 
+%% @doc Like `text/2' for HTML fields: the HTML is cleaned with
+%% `clean_html/1'. Translations that are empty after cleaning are left out.
+-spec html(Field, Options) -> #trans{} | undefined
+    when
+        Field :: import_bolt_content:field() | undefined,
+        Options :: options().
+html(Field, Options) ->
+    case text(Field, Options) of
+        undefined ->
+            undefined;
+        #trans{ tr = Tr } ->
+            Cleaned = [ {Lang, clean_html(Html)} || {Lang, Html} <- Tr ],
+            case [ {Lang, H} || {Lang, H} <- Cleaned, H =/= <<>> ] of
+                [] -> undefined;
+                Tr1 -> #trans{ tr = Tr1 }
+            end
+    end.
+
+%% @doc Remove what Bolt's Redactor editor leaves behind: `<span style>'
+%% wrappers (their content is kept), empty paragraphs and Windows line
+%% endings. The HTML is sanitized again when it is saved.
+-spec clean_html(Html) -> binary()
+    when
+        Html :: binary().
+clean_html(Html) ->
+    H1 = binary:replace(Html, <<"\r\n">>, <<"\n">>, [ global ]),
+    H2 = re:replace(H1, <<"<span style=\"[^\"]*\">(.*?)</span>">>, <<"\\1">>,
+                    [ global, dotall, unicode, { return, binary } ]),
+    H3 = re:replace(H2, <<"<p>(\\s|&nbsp;)*</p>">>, <<>>, [ global, unicode, { return, binary } ]),
+    z_string:trim(H3).
+
+%% @doc A link from a field that is not translated. Bolt stored some links
+%% HTML-escaped. Only `http', `https' and `mailto' links are returned.
+-spec url(Field, Options) -> binary() | undefined
+    when
+        Field :: import_bolt_content:field() | undefined,
+        Options :: options().
+url(Field, Options) ->
+    case value(Field, Options) of
+        V when is_binary(V) ->
+            Url = z_string:trim(z_html:unescape(V)),
+            case uri_string:parse(Url) of
+                #{ scheme := Scheme } ->
+                    case z_string:to_lower(Scheme) of
+                        <<"http">> -> Url;
+                        <<"https">> -> Url;
+                        <<"mailto">> -> Url;
+                        _ -> undefined
+                    end;
+                _ ->
+                    undefined
+            end;
+        _ ->
+            undefined
+    end.
+
 %% @doc The value of a field that is not translated: the value in the default
-%% locale (or else any locale), unwrapped.
+%% locale (or else any locale), unwrapped. Values of plain text fields are
+%% unescaped, as in `text/2'.
 -spec value(Field, Options) -> term()
     when
         Field :: import_bolt_content:field() | undefined,
         Options :: options().
 value(undefined, _Options) ->
     undefined;
-value(#{ values := Values }, #{ default_locale := Locale }) ->
+value(#{ values := Values } = Field, #{ default_locale := Locale }) ->
     case maps:find(Locale, Values) of
-        {ok, V} -> unwrap(V);
+        {ok, V} -> plain_text(Field, unwrap(V));
         error ->
             case lists:sort(maps:to_list(Values)) of
-                [ {_, V} | _ ] -> unwrap(V);
+                [ {_, V} | _ ] -> plain_text(Field, unwrap(V));
                 [] -> undefined
             end
     end.
+
+%% Bolt stores the values of its plain text fields (`text', `textarea')
+%% HTML-escaped, for example `&amp;' for `&'. Zotonic escapes texts when
+%% they are saved, so unescape them here. HTML fields are kept as they are.
+plain_text(#{ type := Type }, V) when is_binary(V), (Type =:= <<"text">> orelse Type =:= <<"textarea">>) ->
+    z_html:unescape(V);
+plain_text(_Field, V) ->
+    V.
 
 %% @doc Bolt stores most values in a list. A list with one element gives the
 %% element, an empty list `undefined'; other values are kept.
