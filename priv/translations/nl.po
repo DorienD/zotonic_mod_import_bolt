@@ -1,0 +1,100 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: zotonic_mod_import_bolt\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:248
+msgid "A Bolt import is already running. Try again when it is done."
+msgstr "Er loopt al een Bolt-import. Probeer het opnieuw als die klaar is."
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:3
+msgid "Bolt import"
+msgstr "Bolt-import"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:144
+msgid "Choose a Bolt database dump to import."
+msgstr "Kies een Bolt-databasedump om te importeren."
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:10
+msgid "Database dump"
+msgstr "Databasedump"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:16
+msgid "Import items again that were deleted"
+msgstr "Importeer verwijderde items opnieuw"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:5
+msgid "Import the content of a Bolt CMS 4 site from its database dump (.sql). Running the import again updates what changed in Bolt and keeps the changes made in Zotonic."
+msgstr "Importeer de inhoud van een Bolt CMS 4-site uit de databasedump (.sql). Een nieuwe import werkt bij wat in Bolt is veranderd en houdt de wijzigingen die in Zotonic zijn gemaakt."
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:19
+msgid "Start import"
+msgstr "Start import"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:250
+msgid "The Bolt import could not be started."
+msgstr "De Bolt-import kon niet worden gestart."
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:322
+msgid "The Bolt import failed. See the log for details."
+msgstr "De Bolt-import is mislukt. Bekijk het log voor details."
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:246
+msgid "The Bolt import has started. A message appears when it is done."
+msgstr "De Bolt-import is gestart. Je krijgt een melding als die klaar is."
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:308
+msgid "The Bolt import is done."
+msgstr "De Bolt-import is klaar."
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:316
+msgid "The Bolt import stopped with an error. See the log for details."
+msgstr "De Bolt-import is gestopt door een fout. Bekijk het log voor details."
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:20
+msgid "The import runs in the background; this can take several minutes when images are downloaded. A message appears on this page when it is done."
+msgstr "De import loopt op de achtergrond; dat kan enkele minuten duren als er afbeeldingen worden gedownload. Op deze pagina verschijnt een melding als die klaar is."
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:318
+msgid "This file has no Bolt content. Choose a database dump of a Bolt 4 site."
+msgstr "Dit bestand bevat geen Bolt-inhoud. Kies een databasedump van een Bolt 4-site."
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:320
+msgid "This file is not a Bolt database dump that can be read."
+msgstr "Dit bestand is geen leesbare Bolt-databasedump."
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:314
+msgid "You are not allowed to import."
+msgstr "Je mag niet importeren."
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:299
+msgid "created"
+msgstr "aangemaakt"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:302
+msgid "deleted in Zotonic, not imported"
+msgstr "verwijderd in Zotonic, niet geïmporteerd"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:303
+msgid "errors"
+msgstr "fouten"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:304
+msgid "media downloaded"
+msgstr "media gedownload"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:305
+msgid "media failed"
+msgstr "media mislukt"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:301
+msgid "unchanged"
+msgstr "ongewijzigd"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:300
+msgid "updated"
+msgstr "bijgewerkt"

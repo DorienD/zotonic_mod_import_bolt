@@ -1,48 +1,6 @@
 %% @author Dorien
 %% @copyright 2026 Dorien
 %% @doc Import a Bolt CMS 4 dump into Zotonic.
-%%
-%% The mapped content is collected in a `#datamodel{}' (see `datamodel/3',
-%% which changes nothing) and then saved resource by resource:
-%%
-%% <ul>
-%%   <li>New items are created, named and marked as installed by
-%%       `mod_import_bolt'.</li>
-%%   <li>Running the import again updates what changed in Bolt and adds new
-%%       items.</li>
-%%   <li>A property an editor changed in Zotonic is kept. For each imported
-%%       property the import remembers a hash of the value as saved in the
-%%       database (`import_bolt_hashes'); a property is only overwritten
-%%       while its value still has that hash.</li>
-%%   <li>Items that an editor deleted in Zotonic are not imported again,
-%%       unless the option `reimport_deleted' is set.</li>
-%%   <li>Existing resources that another module installed are only updated
-%%       when the site mapping asks for it (`update_existing'). The first
-%%       import then sets all mapped properties.</li>
-%%   <li>Edges are added, never removed.</li>
-%%   <li>The old Bolt paths of items and taxonomy terms are saved in
-%%       `alternative_uris'; `mod_alternative_uris' redirects them (301) to
-%%       the new page. See `import_bolt_map:paths/2'.</li>
-%%   <li>Media (images from Bolt's `files' folder, YouTube and Vimeo videos)
-%%       become media resources linked from the item. A file is downloaded
-%%       when the resource has no medium yet or Bolt's source changed
-%%       (`import_bolt_source'). A download that is not an image is
-%%       removed. The GPS position of photos is removed, unless the option
-%%       `keep_image_location' is set.</li>
-%% </ul>
-%%
-%% `z_datamodel:manage/3' is not used to save: it stores its own record of
-%% the installed values escaped once more than the database values, so texts
-%% with `&' or an apostrophe would count as changed by an editor and never
-%% be updated again.
-%%
-%% Sites map their own content types and fields with the notifications in
-%% `include/mod_import_bolt.hrl'. Start an import from `bin/zotonic shell':
-%%
-%% ```
-%% m_import_bolt:import("/path/to/bolt.sql", #{ timezone => <<"Europe/Amsterdam">> },
-%%                      z_acl:sudo(z:c(mysite))).
-%% '''
 %% @end
 
 %% Copyright 2026 Dorien
@@ -60,6 +18,69 @@
 %% limitations under the License.
 
 -module(m_import_bolt).
+-moduledoc(#{
+    zotonic_keywords => [
+        "reference", "integrator", "model", "import_and_migration", "import"
+    ]
+}).
+-moduledoc("
+Import a Bolt CMS 4 dump into Zotonic (see `mod_import_bolt`). This model
+has no template, HTTP or MQTT paths: `m_get/3` always returns
+`{error, unknown_path}`. Use the Erlang functions from server code or
+`bin/zotonic shell`.
+
+## Importing
+
+```erlang
+{ok, Report} = m_import_bolt:import(\"/path/to/bolt.sql\",
+                                    #{ timezone => <<\"Europe/Amsterdam\">> },
+                                    z_acl:sudo(z:c(mysite))).
+```
+
+`import/3` checks that the user may use `mod_import_bolt` and returns
+`{error, eacces}` otherwise; it then saves as superuser. A dump that cannot
+be read gives `{error, {parse_error, Reason, {offset, N}}}`, a file without
+Bolt content items `{error, no_content}`. See
+`import_bolt_map:options/1` for the options.
+
+The report counts what happened: `created`, `updated` (names),
+`unchanged`, `skipped_deleted` (names), `skipped_other_module` (names),
+`skipped_error` (names), `edges_added` and `media` (`fetched`,
+`unchanged`, `failed`, `skipped_deleted`, `skipped_other_module`).
+
+`datamodel/3` builds the mapped content as a `#datamodel{}` with a report,
+from data read with `mod_import_bolt:read/1`. It changes nothing and checks
+no permissions: use it to check a mapping.
+
+## How it saves
+
+- New items are created, named and marked as installed by
+  `mod_import_bolt`. Imported resources are not protected.
+- Running the import again updates what changed in Bolt and adds new items.
+- A property an editor changed in Zotonic is kept. For each imported
+  property the import remembers a hash of the value as saved in the database
+  (`import_bolt_hashes`); a property is only overwritten while its value
+  still has that hash.
+- Items that an editor deleted in Zotonic are not imported again, unless the
+  option `reimport_deleted` is set.
+- Existing resources that another module installed are only updated when the
+  site mapping asks for it (`update_existing`). The first import then sets
+  all mapped properties.
+- Edges are added, never removed.
+- Media (images from Bolt's `files` folder, YouTube and Vimeo videos) become
+  media resources linked from the item. A file is downloaded when the
+  resource has no medium yet or Bolt's source changed (`import_bolt_source`).
+  A download that is not an image is removed. The GPS position of photos is
+  removed, unless the option `keep_image_location` is set.
+- The old Bolt paths of items and taxonomy terms are saved in
+  `alternative_uris`; `mod_alternative_uris` redirects them (301) to the new
+  page. See `import_bolt_map:paths/2`.
+
+`z_datamodel:manage/3` is not used to save: it stores its own record of the
+installed values escaped once more than the database values, so texts with
+`&` or an apostrophe would count as changed by an editor and never be updated
+again.
+").
 
 -behaviour(zotonic_model).
 
@@ -93,12 +114,13 @@ m_get(_Path, _Msg, _Context) ->
         Options :: map(),
         Context :: z:context(),
         Report :: map(),
-        Reason :: eacces | term().
+        Reason :: eacces | no_content | term().
 import(Filename, Options, Context) ->
     case z_acl:is_allowed(use, ?MODULE_NAME, Context) of
         true ->
             Opts = import_bolt_map:options(Options),
             case mod_import_bolt:read(Filename, maps:with([ prefix ], Opts)) of
+                {ok, #{ content := [] }} -> {error, no_content};
                 {ok, Data} -> import_data(Data, Opts, Context);
                 {error, _} = Error -> Error
             end;
@@ -278,11 +300,24 @@ unique_media(Media) ->
 
 
 %% Saving
+%%
+%% Everything below runs after the ACL check in import/3, with a sudo
+%% context; the *_no_acl reads are safe there.
 
 %% Create or update one resource. Returns created, updated, unchanged,
 %% other_module (installed by another module, not asked to update) or error.
 save(Name, Cat, Props, IsUpdateExisting, Context) ->
     case m_rsc:rid(Name, Context) of
+        undefined when Cat =:= undefined ->
+            % A taxonomy term linked to an existing resource that is missing.
+            ?LOG_WARNING(#{
+                in => zotonic_mod_import_bolt,
+                text => <<"Bolt import skipped resource, linked resource does not exist">>,
+                result => error,
+                reason => enoent,
+                name => Name
+            }),
+            error;
         undefined ->
             create(Name, Cat, Props, Context);
         Id ->

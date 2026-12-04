@@ -1,6 +1,11 @@
 %% @doc Notifications sent by mod_import_bolt, so a site can map its own Bolt
 %% content types and fields. All binaries; no atoms are made from Bolt data.
 
+%% @doc The import options of the site, used by the admin import panel. Sent
+%% with z_notifier:first/2. Return {ok, map()} with the options of
+%% import_bolt_map:options/1, or undefined for the defaults.
+-record(import_bolt_options, {}).
+
 %% @doc Choose the resource for a Bolt content item. Sent with
 %% z_notifier:first/2. Return:
 %%   {ok, #{ name := binary(), category := binary() | atom() }}  import as this resource

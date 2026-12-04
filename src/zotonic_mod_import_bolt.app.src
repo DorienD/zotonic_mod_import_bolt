@@ -6,7 +6,8 @@
         kernel, stdlib, crypto,
         jsx,
         zotonic_stdlib,
-        zotonic_core
+        zotonic_core,
+        zotonic_mod_wires
     ]},
     {env, []},
     {modules, []},

@@ -18,7 +18,10 @@ Only the content tables are read: `bolt_content`, `bolt_field`,
 token and log tables, are skipped without collecting their values. A parse
 error reports a byte offset, never an excerpt of the dump.
 
-The dump still contains user accounts and password hashes. Keep it out of git
+A full dump also contains user accounts, password hashes and tokens. Export
+only the content tables when you can (for example
+`mysqldump bolt bolt_content bolt_field bolt_field_translation bolt_taxonomy
+bolt_taxonomy_content bolt_relation bolt_media`). Keep the dump out of git
 and delete it when the import is done.
 
 ## Checking a dump
@@ -38,7 +41,14 @@ another prefix.
 
 ## Importing
 
-In `bin/zotonic shell`, as administrator:
+From the admin: **Admin › Imports › Bolt import**. Upload the dump, and
+optionally check *Import items again that were deleted*. The import runs in
+the background; a message with the counts appears on the page when it is
+done, and the result is logged. Only one import runs at a time per site.
+The uploaded file is deleted when the import is done. The admin panel takes
+its options from the site (see "Site mapping").
+
+From `bin/zotonic shell`, as administrator:
 
 ```erlang
 m_import_bolt:import("/path/to/bolt.sql", #{ timezone => <<"Europe/Amsterdam">> },
@@ -153,6 +163,8 @@ Zotonic builds page URLs with the numeric id, so nothing else changes.
 A site maps its own content types and fields by observing the notifications
 in `include/mod_import_bolt.hrl`:
 
+- `#import_bolt_options{}` (first): the options for an import from the admin,
+  as `{ok, Options}`.
 - `#import_bolt_resource{}` (first): the name and category of an item, or
   `skip`. Add `update_existing => true` to import into an existing resource
   that the site installed.

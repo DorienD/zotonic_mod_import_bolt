@@ -1,0 +1,162 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+# NB: Consider using poEdit <http://poedit.sourceforge.net>
+#
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:248
+msgid ""
+"A Bolt import is already running. Try again when it is done."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:3
+msgid ""
+"Bolt import"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:144
+msgid ""
+"Choose a Bolt database dump to import."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:10
+msgid ""
+"Database dump"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:16
+msgid ""
+"Import items again that were deleted"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:5
+msgid ""
+"Import the content of a Bolt CMS 4 site from its database dump (.sql). "
+"Running the import again updates what changed in Bolt and keeps the "
+"changes made in Zotonic."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:19
+msgid ""
+"Start import"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:250
+msgid ""
+"The Bolt import could not be started."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:322
+msgid ""
+"The Bolt import failed. See the log for details."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:246
+msgid ""
+"The Bolt import has started. A message appears when it is done."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:308
+msgid ""
+"The Bolt import is done."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:316
+msgid ""
+"The Bolt import stopped with an error. See the log for details."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:20
+msgid ""
+"The import runs in the background; this can take several minutes when "
+"images are downloaded. A message appears on this page when it is done."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:318
+msgid ""
+"This file has no Bolt content. Choose a database dump of a Bolt 4 site."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:320
+msgid ""
+"This file is not a Bolt database dump that can be read."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:147
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:314
+msgid ""
+"You are not allowed to import."
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:299
+msgid ""
+"created"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:302
+msgid ""
+"deleted in Zotonic, not imported"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:303
+msgid ""
+"errors"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:304
+msgid ""
+"media downloaded"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:305
+msgid ""
+"media failed"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:301
+msgid ""
+"unchanged"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:300
+msgid ""
+"updated"
+msgstr ""
+""
