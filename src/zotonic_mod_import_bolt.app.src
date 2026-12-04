@@ -1,0 +1,16 @@
+{application, zotonic_mod_import_bolt, [
+    {description, "Import content from a Bolt CMS 4 database dump"},
+    {vsn, "git"},
+    {registered, []},
+    {applications, [
+        kernel, stdlib,
+        jsx,
+        zotonic_stdlib,
+        zotonic_core
+    ]},
+    {env, []},
+    {modules, []},
+    {maintainers, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.
