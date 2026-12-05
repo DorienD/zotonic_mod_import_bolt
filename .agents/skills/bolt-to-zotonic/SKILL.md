@@ -10,9 +10,24 @@ with this module (`zotonic_mod_import_bolt`) for the content. Based on the
 Lotte Speelt migration; read
 [the lessons](references/lessons-lottespeelt.md) once before starting.
 
-Also apply the Zotonic skills: `zotonic-coding`, `zotonic-security`,
-`zotonic-template-creation`, `zotonic-translations` and
-`zotonic-development-tools`.
+This playbook builds on the Zotonic skills in the Zotonic repository's
+`.agents/skills/`. Load the ones the iteration table names before starting
+an iteration:
+
+| Skill | For |
+|---|---|
+| `zotonic-coding` | Every Erlang change: site module, datamodel, mapping, dispatch rules |
+| `zotonic-security` | Every iteration that touches input, templates or the import; the final review |
+| `zotonic-template-creation` | Front-end templates, partials, catinclude |
+| `zotonic-javascript` | Front-end JavaScript, wires, consent and embeds |
+| `zotonic-translations` | `.po` files, Dutch action labels, the site's translation skill |
+| `zotonic-development-tools` | Inspecting the running site, dispatch and template traces |
+| `zotonic-module-documentation` | `-moduledoc` of the site module or changes to this module |
+| `zotonic-module-porting` | Changes to this module's structure, or a new module |
+
+**Start sessions from the Zotonic root** (the directory with `bin/zotonic`).
+Only there are all these skills discoverable; from inside the module or the
+site folder only this playbook is found.
 
 ## Bolt versions
 
@@ -92,18 +107,20 @@ Ask before iteration 1, and write the answers in the plan:
 A proven order. Merge or split as the site needs; agree the list with the
 user first.
 
-| # | Iteration | Check |
-|---|---|---|
-| 0 | Plan, legacy files in `legacy/` (ignored by git), dump summary | `mod_import_bolt:summary/1` matches the user's expectations |
-| 1 | Site skeleton: config, modules, languages, bare `base.tpl`; enable `mod_import_bolt` and `mod_alternative_uris` | Site runs, admin login, language switch |
-| 2 | Datamodel: categories, predicates, named pages, menu, config keys | A resource made by hand in the admin |
-| 3 | Site mapping and first import of texts (no media yet) | Counts per category match Bolt; second import changes nothing |
-| 4 | Media: images and videos | Media report; spot checks per type |
-| 5 | Old URLs | Every sitemap URL in every language form gives a 301 |
-| 6+ | Front end per page type, on the imported content | Side by side with the live site |
-| n-2 | Translations, SEO, sitemap, consent | Dutch wording, meta tags, sitemap |
-| n-1 | Admin: what editors need to edit the new fields | An editor's change survives a new import |
-| n | Final check: fresh reinstall and import, security and code review | All checks below |
+| # | Iteration | Check | Skills |
+|---|---|---|---|
+| 0 | Plan, legacy files in `legacy/` (ignored by git), dump summary | `mod_import_bolt:summary/1` matches the user's expectations | — |
+| 1 | Site skeleton: config, modules, languages, bare `base.tpl`; enable `mod_import_bolt` and `mod_alternative_uris` | Site runs, admin login, language switch | coding, template-creation |
+| 2 | Datamodel: categories, predicates, named pages, menu, config keys | A resource made by hand in the admin | coding, security |
+| 3 | Site mapping and first import of texts (no media yet) | Counts per category match Bolt; second import changes nothing | coding, security, development-tools |
+| 4 | Media: images and videos | Media report; spot checks per type | coding, security |
+| 5 | Old URLs | Every sitemap URL in every language form gives a 301 | coding, development-tools |
+| 6+ | Front end per page type, on the imported content | Side by side with the live site | template-creation, javascript, security |
+| n-2 | Translations, SEO, sitemap, consent | Dutch wording, meta tags, sitemap | translations, template-creation, javascript |
+| n-1 | Admin: what editors need to edit the new fields | An editor's change survives a new import | template-creation, coding |
+| n | Final check: fresh reinstall and import, security and code review | All checks below | security, development-tools, module-documentation |
+
+Skill names are short for `zotonic-<name>`.
 
 Import early (iteration 3), so the front end is built on real content.
 Fixtures are only for the site's own named pages (home, about, …) and for
