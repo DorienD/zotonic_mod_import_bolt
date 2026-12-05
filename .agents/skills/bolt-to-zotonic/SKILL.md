@@ -1,0 +1,175 @@
+---
+name: bolt-to-zotonic
+description: Playbook for converting a Bolt CMS site (Bolt 3, 4 or 5) to a Zotonic site with zotonic_mod_import_bolt. Use when starting or continuing such a migration, planning its iterations, writing a site mapping, or checking an import, its media and the old URLs.
+---
+
+# Bolt to Zotonic
+
+A playbook for moving a Bolt site to a Zotonic site in `apps_user/<site>`,
+with this module (`zotonic_mod_import_bolt`) for the content. Based on the
+Lotte Speelt migration; read
+[the lessons](references/lessons-lottespeelt.md) once before starting.
+
+Also apply the Zotonic skills: `zotonic-coding`, `zotonic-security`,
+`zotonic-template-creation`, `zotonic-translations` and
+`zotonic-development-tools`.
+
+## Bolt versions
+
+| Bolt | Database | Support |
+|---|---|---|
+| 4.x | `bolt_content`, `bolt_field`, `bolt_field_translation`, … | Tested (Lotte Speelt, 4.2.6) |
+| 5.x | Same content tables as Bolt 4 | Reads (checked with a 5.1 dump) |
+| 3.x | One table per content type, `bolt_field_value`, `bolt_relations` | Planned |
+
+Find the version in the Bolt project's `composer.lock` (`bolt/core` for 4
+and 5, `bolt/bolt` for 3). The content model is in `config/bolt/` (Bolt 4
+and 5) or `app/config/` (Bolt 3): `contenttypes.yaml`, `taxonomy.yaml`,
+`menu.yaml`, and the routes.
+
+## Ground rules
+
+- Work in small iterations. Each ends with a review by the user and a
+  commit `Iteration N: …`; changes from the review go in separate
+  `Iteration N review: …` commits. Commit locally; push only when asked.
+- Keep a living plan in the site's `doc/plan.md`
+  ([template](references/plan-template.md)): decisions, open questions and
+  what each iteration found. Update it in the same commit as the code.
+- Overrides go in the site; no changes in Zotonic core. Report core
+  problems to the maintainers instead.
+- The dump is sensitive: `chmod 600`, `legacy/db/` in `.gitignore` before
+  the first commit, never shown in output. Ask for a dump of the content
+  tables only.
+- Explain decisions and trade-offs; ask the user when a choice is theirs.
+
+## Intake
+
+Ask before iteration 1, and write the answers in the plan:
+
+1. Where are the Bolt project files and a **production** database dump?
+   (A project's local SQLite is usually demo data.)
+2. Languages: which, which is the default, and are texts translated in
+   Bolt (`locales` in the content types)?
+3. The timezone of Bolt's dates. Bolt stores them without one; the server
+   default usually applies. phpMyAdmin's "Generation Time" in the dump
+   header is a good clue.
+4. Which content types and fields matter, and which are unused or demo?
+   Special fields: numbers with a meaning (a rating ×10), dates, links,
+   repeaters/collections, embeds.
+5. Where are the images (`https://<site>/files/`), and does the old site
+   stay online until the final import?
+6. The live sitemap (save it now) and other URLs that must keep working.
+7. Design: keep the old theme (markup and CSS) first, or a new design?
+8. Analytics, consent, forms (newsletter, donations), third-party embeds.
+9. Who does the go-live, and is it part of the plan?
+
+## Iterations
+
+A proven order. Merge or split as the site needs; agree the list with the
+user first.
+
+| # | Iteration | Check |
+|---|---|---|
+| 0 | Plan, legacy files in `legacy/` (ignored by git), dump summary | `mod_import_bolt:summary/1` matches the user's expectations |
+| 1 | Site skeleton: config, modules, languages, bare `base.tpl`; enable `mod_import_bolt` and `mod_alternative_uris` | Site runs, admin login, language switch |
+| 2 | Datamodel: categories, predicates, named pages, menu, config keys | A resource made by hand in the admin |
+| 3 | Site mapping and first import of texts (no media yet) | Counts per category match Bolt; second import changes nothing |
+| 4 | Media: images and videos | Media report; spot checks per type |
+| 5 | Old URLs | Every sitemap URL in every language form gives a 301 |
+| 6+ | Front end per page type, on the imported content | Side by side with the live site |
+| n-2 | Translations, SEO, sitemap, consent | Dutch wording, meta tags, sitemap |
+| n-1 | Admin: what editors need to edit the new fields | An editor's change survives a new import |
+| n | Final check: fresh reinstall and import, security and code review | All checks below |
+
+Import early (iteration 3), so the front end is built on real content.
+Fixtures are only for the site's own named pages (home, about, …) and for
+tests; give them the same names the import uses, so the import updates them
+(`update_existing`).
+
+## Site mapping
+
+Map the site's content types and fields in a support module
+(`src/support/<site>_bolt.erl`) and observe the module's notifications in
+the site module. See [the mapping template](references/site-mapping.md).
+
+- Options: `timezone`, `default_locale`, `files_url`, `singular_slugs`
+  (from the content types and taxonomies), `viewless`, `categories`.
+- Use the helpers of `import_bolt_map` (`text/2`, `html/2`, `html_text/2`,
+  `value/2`, `url/2`, `image/2`, `embeds/2`, `video_url/1`); they handle
+  escaping, locales and wrapped values.
+- Choose property names that Zotonic sanitizes correctly: `body*` for HTML,
+  `summary` for plain text, `*_url` for links.
+- Map taxonomy terms onto existing resources (with `update_existing`, so
+  their old paths are added) or let the import make keywords.
+- Named pages of the site: return their name with `update_existing => true`.
+- Look at the value distribution of every special field in the dump first.
+- Skip demo content and unused types explicitly (`skip`).
+
+## Old URLs
+
+Decided, do not research again:
+
+- The import writes each item's old paths to `alternative_uris`;
+  `mod_alternative_uris` gives a 301 to the page. It needs the fix of its
+  pivot observer (pull request, December 2026); without it, any save
+  removes the redirects.
+- The site's `page` dispatch rules only accept numeric ids
+  (`{id, "^[0-9]+$"}`), or Bolt's `/page/<slug>` never reaches the lookup.
+- Zotonic removes the language prefix before the lookup: one path covers
+  `/x`, `/nl/x` and `/en/x`. Unprefixed old URLs go to the default
+  language.
+- Listing pages (`/reviews`) and fixed routes go in the site's datamodel as
+  `alternative_uris` of its own pages.
+- Old image URLs (`/files/`, `/thumbs/`) are not redirected.
+- The production host aliases (`www.`) go in `hostalias`.
+
+## Checks
+
+Run these after every import iteration and in the final check. They find
+real bugs; give the user numbers, not impressions.
+
+In `bin/zotonic shell` (as administrator):
+
+```erlang
+C = z_acl:sudo(z:c(site)),
+Snap = import_bolt_check:snapshot(C),
+{ok, Report} = site_bolt:import("/path/to/dump.sql", C),
+import_bolt_check:changed(Snap, C).          % second run: []
+import_bolt_check:media_report(C).
+import_bolt_check:write_page_paths("/tmp/paths.txt", C).
+```
+
+In a terminal:
+
+```sh
+scripts/check-pages.sh /tmp/paths.txt https://site.test:8443
+scripts/check-old-urls.sh legacy/old-sitemap.xml https://site.test:8443 /nl /en
+```
+
+Also: compile without warnings (grep rebar's output for "warning"),
+eunit, Dialyzer, a fresh reinstall with import, a browser check at phone
+width, and the security checklist of `zotonic-security`.
+
+## Running code on the node
+
+- `bin/zotonic shell` with a script: `file:script("/path/script.erl").`
+  Records are not available there; use tuples. End the shell with EOF
+  (Ctrl-D), never `q()`: that stops the node.
+- `apps_user` is built by Zotonic (`z:m()`); load a changed module with
+  `c:l(Module)`. A new template folder needs
+  `zotonic_fileindexer:flush()` and `z_module_indexer:reindex(Context)`.
+- Long imports (media) take minutes: run them in a process that writes its
+  result to a file, or from the admin panel.
+
+## Go-live notes
+
+Collect these in the plan, even when the go-live is done by hand:
+
+- The final import must run before the domain moves (images come from the
+  old site).
+- Production config: `{environment, production}`, a strong admin password,
+  no `mod_development`, HTTPS, `hostalias`.
+- Analytics IDs only on production.
+- Switch off Bolt's public API (`/api`): it may show unpublished records.
+- Submit the new sitemap; check the old URLs on production with
+  `check-old-urls.sh`.

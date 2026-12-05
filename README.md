@@ -190,6 +190,19 @@ observe_import_bolt_resource(_, _Context) ->
     undefined.
 ```
 
+## Playbook and checks
+
+The skill [`bolt-to-zotonic`](.agents/skills/bolt-to-zotonic/SKILL.md) is
+the playbook for a whole migration: intake questions, iterations, site
+mapping, old URLs and checks, with the lessons from the first migration
+(Lotte Speelt).
+
+`import_bolt_check` has read-only checks for `bin/zotonic shell`:
+`snapshot/1` and `changed/2` (a second import must change nothing),
+`media_report/1`, and `write_page_paths/2` for the skill's
+`scripts/check-pages.sh`. `scripts/check-old-urls.sh` checks every URL of
+the old sitemap in every language form.
+
 ## Tests
 
 From the Zotonic umbrella root:
