@@ -4,6 +4,9 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("zotonic_core/include/zotonic.hrl").
 
+% Shared with import_bolt3_tests.
+-export([ setup/0 ]).
+
 % Language lookups need the job queue that Zotonic starts.
 map_test_() ->
     {setup, fun setup/0, [

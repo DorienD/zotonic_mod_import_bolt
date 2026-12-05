@@ -60,6 +60,7 @@
     image/2,
     embeds/2,
     video_url/1,
+    bolt3_key/1,
     unwrap/1,
     language/1,
     datetime/2
@@ -208,12 +209,13 @@ props(#{ fields := Fields } = Content, #{ timezone := Tz } = Options) ->
     maps:filter(fun(_K, V) -> V =/= undefined andalso V =/= [] end, Props).
 
 %% @doc Default edges of a content item: `subject' to its taxonomy terms and
-%% `relation' to related items. `Names' maps Bolt content ids and taxonomy
-%% ids (as `{taxonomy, Id}') to resource names; unknown ones are left out.
+%% `relation' to related items. `Names' maps the `key' of Bolt content items
+%% (the id, or `{ContentType, Id}' for Bolt 3) and taxonomy ids (as
+%% `{taxonomy, Id}') to resource names; unknown ones are left out.
 -spec edges(Content, Names, Options) -> [ {binary(), binary()} ]
     when
         Content :: import_bolt_content:content(),
-        Names :: #{ integer() | {taxonomy, integer()} => binary() },
+        Names :: #{ import_bolt_content:key() | {taxonomy, integer()} => binary() },
         Options :: options().
 edges(#{ taxonomies := Taxonomies, relations := Relations }, Names, _Options) ->
     Subjects = [ {<<"subject">>, N} || #{ id := TId } <- Taxonomies, {ok, N} <- [ maps:find({taxonomy, TId}, Names) ] ],
@@ -291,6 +293,25 @@ alternative_uris(Paths) ->
 
 
 %% Helpers for site mappings
+
+%% @doc The key of a Bolt 3 content item from a reference as Bolt 3 stores
+%% it in select fields: `<<"nieuws/49">>' gives `{<<"nieuws">>, 49}', the
+%% key used in the `names' map. Other values give `undefined'.
+-spec bolt3_key(Ref) -> {binary(), integer()} | undefined
+    when
+        Ref :: term().
+bolt3_key(Ref) when is_binary(Ref) ->
+    case binary:split(Ref, <<"/">>) of
+        [ Type, Id ] when Type =/= <<>> ->
+            case re:run(Id, <<"^[0-9]{1,15}\\z">>) of
+                {match, _} -> {Type, binary_to_integer(Id)};
+                nomatch -> undefined
+            end;
+        _ ->
+            undefined
+    end;
+bolt3_key(_) ->
+    undefined.
 
 %% @doc The top-level field with this name, or `undefined'.
 -spec field(Name, Content) -> import_bolt_content:field() | undefined
@@ -432,6 +453,8 @@ value(#{ values := Values } = Field, #{ default_locale := Locale }) ->
 %% Bolt stores the values of its plain text fields (`text', `textarea')
 %% HTML-escaped, for example `&amp;' for `&'. Zotonic escapes texts when
 %% they are saved, so unescape them here. HTML fields are kept as they are.
+plain_text(#{ escaped := false }, V) ->
+    V;
 plain_text(#{ type := Type }, V) when is_binary(V), (Type =:= <<"text">> orelse Type =:= <<"textarea">>) ->
     z_html:unescape(V);
 plain_text(_Field, V) ->
@@ -452,8 +475,8 @@ image(#{ values := Values }, #{ files_url := FilesUrl, default_locale := Locale 
         {ok, V} -> V;
         error -> first_value(Values)
     end,
-    case Value of
-        #{ <<"filename">> := Filename } = Image when is_binary(Filename) ->
+    case image_file(unwrap(Value)) of
+        {Filename, Image} ->
             case is_image_path(Filename) of
                 true ->
                     Path = iolist_to_binary(lists:join($/, [
@@ -472,6 +495,11 @@ image(#{ values := Values }, #{ files_url := FilesUrl, default_locale := Locale 
     end;
 image(_Field, _Options) ->
     undefined.
+
+%% Bolt 4 and 5 store `filename' (and the `media' id), Bolt 3 `file'.
+image_file(#{ <<"filename">> := Filename } = Image) when is_binary(Filename) -> {Filename, Image};
+image_file(#{ <<"file">> := Filename } = Image) when is_binary(Filename) -> {Filename, Image};
+image_file(_) -> undefined.
 
 %% @doc The videos of an `embed' field, as `{Url, Languages}'. Locales with
 %% the same video share one entry. Only YouTube and Vimeo videos are
@@ -524,7 +552,7 @@ video_url(Host, _Path, Query) when Host =:= <<"www.youtube.com">>; Host =:= <<"y
 video_url(<<"youtu.be">>, <<"/", Id/binary>>, Query) ->
     youtube_url(Id, Query);
 video_url(Host, <<"/", Id/binary>>, _Query) when Host =:= <<"vimeo.com">>; Host =:= <<"www.vimeo.com">> ->
-    case re:run(Id, <<"^[0-9]{1,15}$">>) of
+    case re:run(Id, <<"^[0-9]{1,15}\\z">>) of
         {match, _} -> <<"https://vimeo.com/", Id/binary>>;
         nomatch -> undefined
     end;
@@ -532,11 +560,11 @@ video_url(_Host, _Path, _Query) ->
     undefined.
 
 youtube_url(Id, Query) when is_binary(Id) ->
-    case re:run(Id, <<"^[A-Za-z0-9_-]{6,20}$">>) of
+    case re:run(Id, <<"^[A-Za-z0-9_-]{6,20}\\z">>) of
         {match, _} ->
             Start = case maps:get(<<"t">>, Query, maps:get(<<"start">>, Query, undefined)) of
                 T when is_binary(T) ->
-                    case re:run(T, <<"^[0-9]+$">>) of
+                    case re:run(T, <<"^[0-9]+\\z">>) of
                         {match, _} -> <<"&t=", T/binary>>;
                         nomatch -> <<>>
                     end;

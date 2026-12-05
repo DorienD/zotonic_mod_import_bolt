@@ -60,8 +60,8 @@ msgid "The import runs in the background; this can take several minutes when ima
 msgstr "De import loopt op de achtergrond; dat kan enkele minuten duren als er afbeeldingen worden gedownload. Op deze pagina verschijnt een melding als die klaar is."
 
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:318
-msgid "This file has no Bolt content. Choose a database dump of a Bolt 4 site."
-msgstr "Dit bestand bevat geen Bolt-inhoud. Kies een databasedump van een Bolt 4-site."
+msgid "This file has no Bolt content. Choose a database dump of a Bolt site."
+msgstr "Dit bestand bevat geen Bolt-inhoud. Kies een databasedump van een Bolt-site."
 
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:320
 msgid "This file is not a Bolt database dump that can be read."

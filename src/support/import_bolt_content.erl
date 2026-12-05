@@ -1,11 +1,15 @@
 %% @author Dorien
 %% @copyright 2026 Dorien
 %% @doc Build one record per Bolt content item from the rows of the Bolt
-%% content tables (see `import_bolt_dump').
+%% content tables (see `import_bolt_dump'). Bolt 3 dumps are handed to
+%% `import_bolt3_content', which builds records of the same shape.
 %%
 %% A content record is a map with:
 %%
 %% <ul>
+%%   <li>`key': the item's reference in relations and in the `names' of the
+%%       mapping: the id for Bolt 4 and 5, `{ContentType, Id}' for Bolt 3
+%%       (where ids are numbered per content type)</li>
 %%   <li>`id', `content_type', `status', `author_id'</li>
 %%   <li>`created_at', `modified_at', `published_at', `depublished_at':
 %%       datetimes as stored by Bolt (in the Bolt site's timezone, not
@@ -17,8 +21,11 @@
 %%
 %% A field is a map with `id', `name', `type', `sortorder', `values' and
 %% `children'. The `values' map has the JSON-decoded value per locale, exactly
-%% as Bolt stored it (Bolt wraps most values in a list). The `children' of a
-%% collection or set are fields again, in Bolt's order.
+%% as Bolt stored it (Bolt 4 wraps most values in a list). The `children' of
+%% a collection or set are fields again, in Bolt's order. Bolt 3 fields also
+%% have `escaped => false': their plain text is not HTML-escaped.
+%%
+%% The data has a `version': 3 for Bolt 3, 4 for Bolt 4 and 5.
 %% @end
 
 %% Copyright 2026 Dorien
@@ -39,30 +46,35 @@
 
 -export([
     from_tables/1,
+    from_tables/2,
     summary/1
 ]).
 
 -export_type([
     data/0,
     content/0,
+    key/0,
     field/0,
     taxonomy/0,
     media/0
 ]).
 
 -type data() :: #{
+    version := 3 | 4,
     content := [ content() ],
     taxonomies := [ taxonomy() ],
     media := [ media() ]
 }.
 -type content() :: #{ atom() => term() }.
+-type key() :: integer() | {binary(), integer()}.
 -type field() :: #{
     id := integer(),
     name := binary(),
     type := binary(),
     sortorder := integer(),
     values := #{ binary() => term() },
-    children := [ field() ]
+    children := [ field() ],
+    escaped => boolean()
 }.
 -type taxonomy() :: #{ id := integer(), type := binary(), slug := binary(), name := binary(), sortorder := integer() }.
 -type media() :: #{ atom() => term() }.
@@ -91,6 +103,22 @@
         Tables :: import_bolt_dump:tables(),
         Data :: data().
 from_tables(Tables) ->
+    from_tables(Tables, #{}).
+
+%% @doc Like `from_tables/1'. Option `locale': the locale of Bolt 3 values,
+%% which are not translated (default `<<"en">>').
+-spec from_tables(Tables, Options) -> Data
+    when
+        Tables :: import_bolt_dump:tables(),
+        Options :: #{ locale => binary() },
+        Data :: data().
+from_tables(Tables, Options) ->
+    case import_bolt3_content:is_bolt3(Tables) of
+        true -> import_bolt3_content:from_tables(Tables, Options);
+        false -> from_bolt4_tables(Tables)
+    end.
+
+from_bolt4_tables(Tables) ->
     Rows = fun(T) -> maps:get(T, Tables, []) end,
     Taxonomies = [ taxonomy(R) || R <- Rows(<<"taxonomy">>) ],
     TaxonomyById = maps:from_list([ {Id, T} || #{ id := Id } = T <- Taxonomies ]),
@@ -108,6 +136,7 @@ from_tables(Tables) ->
         || R <- Rows(<<"content">>)
     ],
     #{
+        version => 4,
         content => lists:sort(fun(#{ id := A }, #{ id := B }) -> A =< B end, Content),
         taxonomies => Taxonomies,
         media => [ media(R) || R <- Rows(<<"media">>) ]
@@ -119,9 +148,10 @@ from_tables(Tables) ->
     when
         Data :: data(),
         Summary :: #{ atom() => non_neg_integer() | #{ binary() => non_neg_integer() } }.
-summary(#{ content := Content, taxonomies := Taxonomies, media := Media }) ->
+summary(#{ content := Content, taxonomies := Taxonomies, media := Media } = Data) ->
     Fields = lists:flatmap(fun(#{ fields := F }) -> all_fields(maps:values(F)) end, Content),
     #{
+        version => maps:get(version, Data, 4),
         content => length(Content),
         content_types => count([ T || #{ content_type := T } <- Content ]),
         statuses => count([ S || #{ status := S } <- Content ]),
@@ -140,6 +170,7 @@ content(Row, FieldsByContent, TaxonomiesByContent, RelationsByContent) ->
     Taxonomies = [ T || T <- maps:get(Id, TaxonomiesByContent, []), T =/= undefined ],
     Relations = [ To || {_Pos, To} <- lists:sort(maps:get(Id, RelationsByContent, [])) ],
     #{
+        key => Id,
         id => Id,
         content_type => maps:get(<<"content_type">>, Row),
         status => maps:get(<<"status">>, Row),

@@ -19,7 +19,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:248
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:254
 msgid ""
 "A Bolt import is already running. Try again when it is done."
 msgstr ""
@@ -31,7 +31,7 @@ msgid ""
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:144
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:149
 msgid ""
 "Choose a Bolt database dump to import."
 msgstr ""
@@ -63,31 +63,31 @@ msgid ""
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:250
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:256
 msgid ""
 "The Bolt import could not be started."
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:322
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:328
 msgid ""
 "The Bolt import failed. See the log for details."
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:246
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:252
 msgid ""
 "The Bolt import has started. A message appears when it is done."
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:308
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:314
 msgid ""
 "The Bolt import is done."
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:316
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:322
 msgid ""
 "The Bolt import stopped with an error. See the log for details."
 msgstr ""
@@ -100,62 +100,62 @@ msgid ""
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:318
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:324
 msgid ""
-"This file has no Bolt content. Choose a database dump of a Bolt 4 site."
+"This file has no Bolt content. Choose a database dump of a Bolt site."
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:320
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:326
 msgid ""
 "This file is not a Bolt database dump that can be read."
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:147
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:314
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:152
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:320
 msgid ""
 "You are not allowed to import."
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:299
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:305
 msgid ""
 "created"
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:302
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:308
 msgid ""
 "deleted in Zotonic, not imported"
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:303
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:309
 msgid ""
 "errors"
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:304
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:310
 msgid ""
 "media downloaded"
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:305
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:311
 msgid ""
 "media failed"
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:301
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:307
 msgid ""
 "unchanged"
 msgstr ""
 ""
 
-#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:300
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:306
 msgid ""
 "updated"
 msgstr ""

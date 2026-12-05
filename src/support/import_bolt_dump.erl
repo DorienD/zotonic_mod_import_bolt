@@ -1,12 +1,23 @@
 %% @author Dorien
 %% @copyright 2026 Dorien
-%% @doc Read the content tables from a MySQL dump of a Bolt CMS 4 database.
+%% @doc Read the content tables from a MySQL dump of a Bolt CMS 3, 4 or 5
+%% database.
 %%
 %% The dump is scanned statement by statement. Only `INSERT' statements for the
 %% Bolt content tables are parsed into rows; every other statement, including
 %% those of the user, token and log tables, is skipped without collecting its
 %% values. Works with dumps from phpMyAdmin and from mysqldump (with or without
 %% column lists in the `INSERT' statements).
+%%
+%% Content tables are:
+%%
+%% <ul>
+%%   <li>Bolt 4 and 5: `content', `field', `field_translation', `taxonomy',
+%%       `taxonomy_content', `relation' and `media'.</li>
+%%   <li>Bolt 3: one table per content type, recognised by its columns (see
+%%       `is_bolt3_content/1'), and `field_value', `taxonomy' and
+%%       `relations'.</li>
+%% </ul>
 %% @end
 
 %% Copyright 2026 Dorien
@@ -30,11 +41,13 @@
     parse_file/2,
     parse/1,
     parse/2,
-    content_tables/0
+    content_tables/0,
+    is_bolt3_content/1
 ]).
 
 -export_type([
     tables/0,
+    table/0,
     row/0,
     value/0,
     options/0
@@ -51,19 +64,32 @@
     <<"media">>
 ]).
 
+%% Bolt 3 tables besides the content type tables, without the prefix.
+-define(BOLT3_TABLES, [
+    <<"field_value">>,
+    <<"relations">>
+]).
+
+%% Columns that every Bolt 3 content type table has.
+-define(BOLT3_CONTENT_COLUMNS, [
+    <<"id">>, <<"slug">>, <<"datecreated">>, <<"datechanged">>,
+    <<"datepublish">>, <<"status">>
+]).
+
 -define(DEFAULT_PREFIX, <<"bolt_">>).
 
 -define(is_space(C), (C =:= $\s orelse C =:= $\n orelse C =:= $\r orelse C =:= $\t)).
 
 -type value() :: binary() | integer() | float() | undefined.
 -type row() :: #{ binary() => value() }.
--type tables() :: #{ binary() => [ row() ] }.
+-type table() :: binary() | {content_type, binary()}.
+-type tables() :: #{ table() => [ row() ] }.
 -type options() :: #{ prefix => binary() }.
 
 -record(state, {
-    wanted :: #{ binary() => binary() },
+    prefix :: binary(),
     columns = #{} :: #{ binary() => [ binary() ] },
-    rows = #{} :: #{ binary() => [ [ row() ] ] }
+    rows = #{} :: #{ table() => [ [ row() ] ] }
 }).
 
 
@@ -102,8 +128,9 @@ parse(Dump) ->
 
 %% @doc Read the content tables from a dump. The result has a list of rows for
 %% every content table, keyed by the table name without prefix, for example
-%% `<<"field_translation">>'. Rows are maps from column name to value; `NULL'
-%% becomes `undefined'. A parse error gives the byte offset in the dump, not
+%% `<<"field_translation">>'. The Bolt 4 tables are always present (maybe
+%% empty); Bolt 3 content type tables are keyed `{content_type, Name}'.
+%% Rows are maps from column name to value; `NULL' becomes `undefined'. A parse error gives the byte offset in the dump, not
 %% an excerpt, so data from skipped tables never ends up in logs.
 -spec parse(Dump, Options) -> {ok, Tables} | {error, Reason}
     when
@@ -113,22 +140,47 @@ parse(Dump) ->
         Reason :: {parse_error, term(), {offset, non_neg_integer()}}.
 parse(Dump, Options) when is_binary(Dump) ->
     Prefix = maps:get(prefix, Options, ?DEFAULT_PREFIX),
-    Wanted = maps:from_list([ {<<Prefix/binary, T/binary>>, T} || T <- ?CONTENT_TABLES ]),
     try
-        #state{ rows = Rows } = statements(Dump, #state{ wanted = Wanted }),
-        {ok, maps:from_list([
-            {T, lists:append(lists:reverse(maps:get(T, Rows, [])))}
-            || T <- ?CONTENT_TABLES
-        ])}
+        #state{ rows = Rows } = statements(Dump, #state{ prefix = Prefix }),
+        Empty = maps:from_list([ {T, []} || T <- ?CONTENT_TABLES ]),
+        {ok, maps:merge(Empty, maps:map(fun(_T, Batches) -> lists:append(lists:reverse(Batches)) end, Rows))}
     catch
         throw:{parse_error, Reason, Rest} ->
             {error, {parse_error, Reason, {offset, byte_size(Dump) - byte_size(Rest)}}}
     end.
 
-%% @doc The Bolt content tables that are read, without table prefix.
+%% @doc The Bolt 4 content tables that are read, without table prefix.
 -spec content_tables() -> [ binary() ].
 content_tables() ->
     ?CONTENT_TABLES.
+
+%% @doc A Bolt 3 content type table has the columns `id', `slug',
+%% `datecreated', `datechanged', `datepublish' and `status'. Bolt's own
+%% tables (users, tokens, logs) do not.
+-spec is_bolt3_content(Columns) -> boolean()
+    when
+        Columns :: [ binary() ].
+is_bolt3_content(Columns) ->
+    lists:all(fun(C) -> lists:member(C, Columns) end, ?BOLT3_CONTENT_COLUMNS).
+
+%% The key of a table in the result, or `skip'. Tables without the prefix
+%% are skipped.
+table_key(Table, Columns, Prefix) ->
+    PrefixSize = byte_size(Prefix),
+    case Table of
+        <<Prefix:PrefixSize/binary, Name/binary>> ->
+            case lists:member(Name, ?CONTENT_TABLES) orelse lists:member(Name, ?BOLT3_TABLES) of
+                true ->
+                    Name;
+                false ->
+                    case Columns =/= undefined andalso is_bolt3_content(Columns) of
+                        true -> {content_type, Name};
+                        false -> skip
+                    end
+            end;
+        _ ->
+            skip
+    end.
 
 
 %% Statements
@@ -154,17 +206,19 @@ statements(<<"CREATE TABLE ", Rest/binary>>, State) ->
 statements(Dump, State) ->
     statements(skip_statement(Dump), State).
 
-%% Remember the column names of a content table, for INSERT statements
-%% without a column list (the mysqldump default).
-create_table(Dump, #state{ wanted = Wanted, columns = Columns } = State) ->
+%% Remember the column names of every table with the prefix: to recognise
+%% Bolt 3 content type tables, and for INSERT statements without a column
+%% list (the mysqldump default).
+create_table(Dump, #state{ prefix = Prefix, columns = Columns } = State) ->
     {Table, Rest} = identifier(Dump),
     Rest1 = skip_statement(Rest),
-    case maps:find(Table, Wanted) of
-        {ok, T} ->
+    PrefixSize = byte_size(Prefix),
+    case Table of
+        <<Prefix:PrefixSize/binary, _/binary>> ->
             Statement = binary:part(Rest, 0, byte_size(Rest) - byte_size(Rest1)),
             Cols = column_definitions(Statement),
-            statements(Rest1, State#state{ columns = Columns#{ T => Cols } });
-        error ->
+            statements(Rest1, State#state{ columns = Columns#{ Table => Cols } });
+        _ ->
             statements(Rest1, State)
     end.
 
@@ -184,24 +238,24 @@ column_definitions(Statement) ->
         end,
         Lines).
 
-insert(Dump, #state{ wanted = Wanted } = State) ->
+%% The columns come from the INSERT's column list or else from the CREATE
+%% TABLE. The table is only parsed when it is a content table.
+insert(Dump, #state{ prefix = Prefix, columns = Columns } = State) ->
     {Table, Rest} = identifier(Dump),
-    case maps:find(Table, Wanted) of
-        {ok, T} ->
-            {Cols, Rest1} = insert_columns(skip_space(Rest), T, State),
+    Rest0 = skip_space(Rest),
+    {Cols, Rest1} = case Rest0 of
+        <<"(", ColList/binary>> -> identifier_list(ColList, []);
+        _ -> {maps:get(Table, Columns, undefined), Rest0}
+    end,
+    case table_key(Table, Cols, Prefix) of
+        skip ->
+            statements(skip_statement(Rest1), State);
+        _Key when Cols =:= undefined ->
+            throw({parse_error, no_columns, Rest1});
+        Key ->
             Rest2 = keyword(<<"VALUES">>, skip_space(Rest1)),
             {Rows, Rest3} = rows(Rest2, Cols, []),
-            statements(Rest3, add_rows(T, Rows, State));
-        error ->
-            statements(skip_statement(Rest), State)
-    end.
-
-insert_columns(<<"(", Rest/binary>>, _Table, _State) ->
-    identifier_list(Rest, []);
-insert_columns(Dump, Table, #state{ columns = Columns }) ->
-    case maps:find(Table, Columns) of
-        {ok, Cols} -> {Cols, Dump};
-        error -> throw({parse_error, {no_columns, Table}, Dump})
+            statements(Rest3, add_rows(Key, Rows, State))
     end.
 
 identifier_list(Dump, Acc) ->

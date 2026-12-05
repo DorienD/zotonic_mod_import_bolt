@@ -1,5 +1,5 @@
 {application, zotonic_mod_import_bolt, [
-    {description, "Import content from a Bolt CMS 4 database dump"},
+    {description, "Import content from a Bolt CMS 3, 4 or 5 database dump"},
     {vsn, "git"},
     {registered, []},
     {applications, [

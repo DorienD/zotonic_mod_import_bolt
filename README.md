@@ -1,28 +1,57 @@
 # zotonic_mod_import_bolt
 
-Import content from a [Bolt CMS](https://boltcms.io) 4 site into Zotonic.
+Import content from a [Bolt CMS](https://boltcms.io) 3, 4 or 5 site into
+Zotonic: content with its translations, taxonomies, relations, images,
+videos and the old URLs.
 
-Status: in development. Reading a dump and importing content and media work;
-redirects and an admin panel follow.
-Built and tested against Bolt 4.2.6. Bolt 3 uses a different database layout
-and is not supported.
+| Bolt | Status |
+|---|---|
+| 4 | Used for a full migration (Lotte Speelt, 4.2.6) |
+| 5 | Same database layout as Bolt 4; a 5.1 dump reads correctly |
+| 3 | Reads (tested with a 3.7.2 dump); no full migration yet |
+
+The version is recognised from the tables in the dump.
 
 ## Input
 
 A MySQL dump of the Bolt database, from phpMyAdmin or `mysqldump` (with or
 without column lists). MySQL itself is not needed.
 
-Only the content tables are read: `bolt_content`, `bolt_field`,
-`bolt_field_translation`, `bolt_taxonomy`, `bolt_taxonomy_content`,
-`bolt_relation` and `bolt_media`. All other statements, including the user,
+Only the content tables are read. All other statements, including the user,
 token and log tables, are skipped without collecting their values. A parse
 error reports a byte offset, never an excerpt of the dump.
+
+- Bolt 4 and 5: `bolt_content`, `bolt_field`, `bolt_field_translation`,
+  `bolt_taxonomy`, `bolt_taxonomy_content`, `bolt_relation` and
+  `bolt_media`.
+- Bolt 3: one table per content type (recognised by its columns `id`,
+  `slug`, `datecreated`, `datechanged`, `datepublish` and `status`), and
+  `bolt_field_value`, `bolt_taxonomy` and `bolt_relations`.
 
 A full dump also contains user accounts, password hashes and tokens. Export
 only the content tables when you can (for example
 `mysqldump bolt bolt_content bolt_field bolt_field_translation bolt_taxonomy
-bolt_taxonomy_content bolt_relation bolt_media`). Keep the dump out of git
-and delete it when the import is done.
+bolt_taxonomy_content bolt_relation bolt_media` for Bolt 4 and 5). Keep the
+dump out of git and delete it when the import is done.
+
+### Bolt 3
+
+Bolt 3 stores content differently; the reader turns it into the same
+records as Bolt 4, so the mapping and the import work the same:
+
+- Each content type has its own table, with a column per field. Ids are
+  numbered per content type, so an item's `key` is `{ContentType, Id}`
+  (the id for Bolt 4 and 5); relations and the `names` of the mapping use
+  this key.
+- Values are not translated. They get the import's `default_locale` (for
+  example `<<"nl_NL">>`). Plain text is not HTML-escaped, as in Bolt 4.
+- Repeater and block fields (`bolt_field_value`) become a field of type
+  `repeater` with a `set` child per item.
+- Images are `{"file": …}` JSON, videos oEmbed JSON; both work with
+  `import_bolt_map:image/2` and `embeds/2`. Select fields refer to items as
+  `<<"nieuws/49">>`: `import_bolt_map:bolt3_key/1` gives the key.
+- There is no media table. Routes are `/{contenttype}/{slug}` without a
+  language prefix, as for Bolt 4.
 
 ## Checking a dump
 
@@ -32,9 +61,10 @@ In `bin/zotonic shell` (end the shell with Ctrl-D, not `q().`):
 mod_import_bolt:summary("/path/to/bolt.sql").
 ```
 
-This gives the number of content items per content type, status and locale.
-Use `#{ prefix => <<"other_">> }` as a second argument if the Bolt tables have
-another prefix.
+This gives the Bolt version (3, or 4 for Bolt 4 and 5) and the number of
+content items per content type, status and locale. Options as a second
+argument: `#{ prefix => <<"other_">> }` if the Bolt tables have another
+prefix, `#{ locale => <<"nl_NL">> }` for the locale of Bolt 3 values.
 
 `mod_import_bolt:read/1,2` returns the records themselves, see
 `import_bolt_content` for their format.

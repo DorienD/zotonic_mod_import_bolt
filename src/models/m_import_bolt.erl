@@ -1,6 +1,6 @@
 %% @author Dorien
 %% @copyright 2026 Dorien
-%% @doc Import a Bolt CMS 4 dump into Zotonic.
+%% @doc Import a Bolt CMS 3, 4 or 5 dump into Zotonic.
 %% @end
 
 %% Copyright 2026 Dorien
@@ -24,7 +24,7 @@
     ]
 }).
 -moduledoc("
-Import a Bolt CMS 4 dump into Zotonic (see `mod_import_bolt`). This model
+Import a Bolt CMS 3, 4 or 5 dump into Zotonic (see `mod_import_bolt`). This model
 has no template, HTTP or MQTT paths: `m_get/3` always returns
 `{error, unknown_path}`. Use the Erlang functions from server code or
 `bin/zotonic shell`.
@@ -119,7 +119,8 @@ import(Filename, Options, Context) ->
     case z_acl:is_allowed(use, ?MODULE_NAME, Context) of
         true ->
             Opts = import_bolt_map:options(Options),
-            case mod_import_bolt:read(Filename, maps:with([ prefix ], Opts)) of
+            ReadOpts = (maps:with([ prefix ], Opts))#{ locale => maps:get(default_locale, Opts) },
+            case mod_import_bolt:read(Filename, ReadOpts) of
                 {ok, #{ content := [] }} -> {error, no_content};
                 {ok, Data} -> import_data(Data, Opts, Context);
                 {error, _} = Error -> Error
@@ -188,7 +189,7 @@ datamodel(#{ content := Content, taxonomies := Taxonomies }, Opts, Context) ->
     Items = lists:filtermap(fun(C) -> content_resource(C, Opts, Context) end, Content),
     Terms = lists:filtermap(fun(T) -> taxonomy_resource(T, Opts, Context) end, Taxonomies),
     Names = maps:from_list(
-        [ {Id, Name} || {#{ id := Id }, #{ name := Name }} <- Items ]
+        [ {Key, Name} || {#{ key := Key }, #{ name := Name }} <- Items ]
         ++ [ {{taxonomy, Id}, Name} || {#{ id := Id }, #{ name := Name }} <- Terms ]),
     TermRscs = term_resources(Terms, Opts),
     Mapped = [ content_props(C, R, Names, Opts, Context) || {C, R} <- Items ],

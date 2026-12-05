@@ -32,11 +32,12 @@
 %% @doc Change the properties and edges of an imported item. Sent with
 %% z_notifier:foldl/3. The accumulator is
 %% #{ props := map(), edges := [ {Predicate :: binary() | atom(), ObjectName :: binary()} ] }.
-%% `names' maps Bolt content ids to the resource names chosen for them.
+%% `names' maps the `key' of Bolt content items (the id; `{ContentType, Id}'
+%% for Bolt 3) and `{taxonomy, Id}' to the resource names chosen for them.
 -record(import_bolt_props, {
     content :: map(),
     name :: binary(),
     category :: binary() | atom(),
-    names :: #{ integer() => binary() },
+    names :: #{ term() => binary() },
     options :: map()
 }).

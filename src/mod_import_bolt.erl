@@ -1,6 +1,6 @@
 %% @author Dorien
 %% @copyright 2026 Dorien
-%% @doc Import content from a Bolt CMS 4 database dump.
+%% @doc Import content from a Bolt CMS 3, 4 or 5 database dump.
 %% @end
 
 %% Copyright 2026 Dorien
@@ -25,22 +25,25 @@
     ]
 }).
 -moduledoc("
-Import the content of a Bolt CMS 4 site from its MySQL database dump: items
+Import the content of a Bolt CMS site from its MySQL database dump: items
 with all their translations, taxonomy terms, images, videos and the old URLs.
 Use it to move a Bolt site to Zotonic, and to run the import again until the
 old site is switched off: later imports update what changed in Bolt and keep
 what editors changed in Zotonic.
 
-Only Bolt 4 is supported (tested with 4.2). The dump is the only input; the
-old site is only needed for the image files.
+Bolt 4 and 5 (same database layout) and Bolt 3 are supported; the version
+is recognised from the tables in the dump. A full migration was done with
+Bolt 4.2; Bolt 5.1 and 3.7 dumps read correctly. The dump is the only input;
+the old site is only needed for the image files.
 
 ## Getting started
 
 Enable `mod_import_bolt` and make a dump of the Bolt database, for example
-with `mysqldump` or phpMyAdmin. Only the content tables are read (`bolt_content`,
-`bolt_field`, `bolt_field_translation`, `bolt_taxonomy`,
-`bolt_taxonomy_content`, `bolt_relation`, `bolt_media`); user, token and log
-tables are skipped. Export only these tables when you can: a full dump also
+with `mysqldump` or phpMyAdmin. Only the content tables are read: for Bolt 4
+and 5 `bolt_content`, `bolt_field`, `bolt_field_translation`,
+`bolt_taxonomy`, `bolt_taxonomy_content`, `bolt_relation` and `bolt_media`;
+for Bolt 3 the content type tables, `bolt_field_value`, `bolt_taxonomy` and
+`bolt_relations`. User, token and log tables are skipped. Export only these tables when you can: a full dump also
 holds Bolt's password hashes and tokens, and uploaded files are stored as
 temporary files on the server during the import.
 
@@ -108,7 +111,7 @@ permissions and change nothing.
 -author("Dorien").
 
 -mod_title("Bolt import").
--mod_description("Import content from a Bolt CMS 4 database dump.").
+-mod_description("Import content from a Bolt CMS 3, 4 or 5 database dump.").
 -mod_author("Dorien").
 -mod_prio(500).
 
@@ -169,17 +172,18 @@ options(Context) ->
 read(Filename) ->
     read(Filename, #{}).
 
-%% @doc Read the content of a Bolt dump file. See `import_bolt_dump:parse/2'
-%% for the options.
+%% @doc Read the content of a Bolt 3, 4 or 5 dump file. Options: `prefix',
+%% the table prefix (default `<<"bolt_">>'), and `locale', the locale of
+%% Bolt 3 values (default `<<"en">>'; Bolt 4 and 5 store their own).
 -spec read(Filename, Options) -> {ok, Data} | {error, Reason}
     when
         Filename :: file:filename_all(),
-        Options :: import_bolt_dump:options(),
+        Options :: #{ prefix => binary(), locale => binary() },
         Data :: import_bolt_content:data(),
         Reason :: term().
 read(Filename, Options) ->
-    case import_bolt_dump:parse_file(Filename, Options) of
-        {ok, Tables} -> {ok, import_bolt_content:from_tables(Tables)};
+    case import_bolt_dump:parse_file(Filename, maps:with([ prefix ], Options)) of
+        {ok, Tables} -> {ok, import_bolt_content:from_tables(Tables, maps:with([ locale ], Options))};
         {error, _} = Error -> Error
     end.
 
@@ -196,7 +200,7 @@ summary(Filename) ->
 -spec summary(Filename, Options) -> {ok, Summary} | {error, Reason}
     when
         Filename :: file:filename_all(),
-        Options :: import_bolt_dump:options(),
+        Options :: #{ prefix => binary(), locale => binary() },
         Summary :: map(),
         Reason :: term().
 summary(Filename, Options) ->
@@ -317,7 +321,7 @@ error_text(eacces, Context) ->
 error_text(crashed, Context) ->
     ?__("The Bolt import stopped with an error. See the log for details.", Context);
 error_text(no_content, Context) ->
-    ?__("This file has no Bolt content. Choose a database dump of a Bolt 4 site.", Context);
+    ?__("This file has no Bolt content. Choose a database dump of a Bolt site.", Context);
 error_text({parse_error, _, _}, Context) ->
     ?__("This file is not a Bolt database dump that can be read.", Context);
 error_text(_Reason, Context) ->

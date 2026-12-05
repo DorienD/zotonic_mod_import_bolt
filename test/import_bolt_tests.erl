@@ -168,6 +168,7 @@ summary_test() ->
     {ok, Tables} = import_bolt_dump:parse(dump()),
     Summary = import_bolt_content:summary(import_bolt_content:from_tables(Tables)),
     ?assertEqual(#{
+        version => 4,
         content => 2,
         content_types => #{ <<"lists">> => 1, <<"reviews">> => 1 },
         statuses => #{ <<"draft">> => 1, <<"published">> => 1 },

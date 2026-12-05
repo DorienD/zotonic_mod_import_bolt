@@ -18,14 +18,36 @@ Also apply the Zotonic skills: `zotonic-coding`, `zotonic-security`,
 
 | Bolt | Database | Support |
 |---|---|---|
-| 4.x | `bolt_content`, `bolt_field`, `bolt_field_translation`, … | Tested (Lotte Speelt, 4.2.6) |
+| 4.x | `bolt_content`, `bolt_field`, `bolt_field_translation`, … | Full migration done (Lotte Speelt, 4.2.6) |
 | 5.x | Same content tables as Bolt 4 | Reads (checked with a 5.1 dump) |
-| 3.x | One table per content type, `bolt_field_value`, `bolt_relations` | Planned |
+| 3.x | One table per content type, `bolt_field_value`, `bolt_relations` | Reads (checked with a 3.7.2 dump) |
 
 Find the version in the Bolt project's `composer.lock` (`bolt/core` for 4
-and 5, `bolt/bolt` for 3). The content model is in `config/bolt/` (Bolt 4
+and 5, `bolt/bolt` for 3); `mod_import_bolt:summary/1` also reports it
+(3, or 4 for Bolt 4 and 5). The content model is in `config/bolt/` (Bolt 4
 and 5) or `app/config/` (Bolt 3): `contenttypes.yaml`, `taxonomy.yaml`,
 `menu.yaml`, and the routes.
+
+### Bolt 3 sites
+
+The reader turns a Bolt 3 dump into the same records as Bolt 4 (see the
+module README, "Bolt 3"). What differs for the migration:
+
+- Configuration in `app/config/`: `contenttypes.yml` (content type slugs,
+  `singular_name`, `viewless`), `taxonomy.yml`, `menu.yml`, `routing.yml`
+  (fixed routes such as `/doneer` that need `alternative_uris` on a page),
+  and the `locale` in `config.yml` (use it as `default_locale`).
+- No translations: one language per site.
+- Items are keyed `{ContentType, Id}`; use `import_bolt_map:bolt3_key/1`
+  for references in select fields (`<<"nieuws/49">>`).
+- Repeaters (`repeater` field with `set` children) often hold structured
+  data, such as performance dates: decide early whether they become
+  properties, a list in the body, or resources of their own.
+- Column fields have type `column`; their meaning comes from
+  `contenttypes.yml`. Video ids can also be in separate columns
+  (`video1_id`, `vimeo1`).
+- Bolt 3 plain text is not HTML-escaped; the helpers know this.
+- Check the dump for test entries in production data.
 
 ## Ground rules
 
