@@ -1,21 +1,27 @@
 # Plan template
 
-Copy to `apps_user/<site>/doc/plan.md` and fill in during the intake. Keep
-it the current state: change it when a decision changes, and add what each
-iteration found under its own heading.
+Two files in the site's `doc/`:
+
+- `plan.md`: the **current state** only. Change it when a decision changes;
+  keep it short (a few thousand tokens), because every session reads it.
+- `iterations.md`: the **log**. Add what each iteration built, found and
+  decided under its own heading. Read it only for the background of a
+  decision.
 
 ```markdown
 # <Site>: from Bolt to Zotonic
 
-This file tracks the move of <domain> from Bolt <version> to a Zotonic site.
-It is the current state of the plan: change it when a decision changes.
+This file is the current state of the move of <domain> from Bolt
+<version> to a Zotonic site. Change it when a decision changes. What each
+iteration built and found is in [iterations.md](iterations.md).
 <Is the go-live part of this plan, or done by hand?>
 
 ## How we work
 
 Each iteration: agree the scope, build and check it, commit
-`Iteration N: …`, review it (changes in `Iteration N review: …` commits,
-with this file), then move on. Commits are local only.
+`Iteration N: …`, review it (changes in `Iteration N review: …` commits),
+then move on. Update this file and `iterations.md` in the same commit.
+Commits are local only. One session per iteration.
 
 ## Sources
 
@@ -54,6 +60,11 @@ and status, locales>.
 - Fixed routes and listings mapped to the site's pages: <…>
 - Unprefixed URLs go to the default language: <accepted?>
 
+## How it works now
+
+<Import command and options, front-end build, special templates, admin
+customizations: what someone continuing the work needs to know.>
+
 ## Iterations
 
 | # | Iteration | Check | Status |
@@ -87,4 +98,16 @@ and status, locales>.
 
 - The dump holds <users / tokens?>: chmod 600, ignored by git, deleted after
   the go-live.
+```
+
+And `iterations.md`:
+
+```markdown
+# <Site>: iteration log
+
+The history of the migration. The current state is in [plan.md](plan.md).
+
+## Iteration 0: plan and dump summary
+
+- <What was built, what was found, numbers, what was decided and why.>
 ```

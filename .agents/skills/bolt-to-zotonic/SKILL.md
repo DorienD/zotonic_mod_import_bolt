@@ -54,9 +54,11 @@ module README, "Bolt 3"). What differs for the migration:
 - Work in small iterations. Each ends with a review by the user and a
   commit `Iteration N: …`; changes from the review go in separate
   `Iteration N review: …` commits. Commit locally; push only when asked.
-- Keep a living plan in the site's `doc/plan.md`
-  ([template](references/plan-template.md)): decisions, open questions and
-  what each iteration found. Update it in the same commit as the code.
+- Keep a living plan ([template](references/plan-template.md)): the
+  site's `doc/plan.md` holds only the current state (decisions, content
+  model, how things work, open questions, one line per iteration);
+  `doc/iterations.md` logs what each iteration built and found. Update both
+  in the same commit as the code.
 - Overrides go in the site; no changes in Zotonic core. Report core
   problems to the maintainers instead.
 - The dump is sensitive: `chmod 600`, `legacy/db/` in `.gitignore` before
@@ -150,15 +152,15 @@ Decided, do not research again:
 Run these after every import iteration and in the final check. They find
 real bugs; give the user numbers, not impressions.
 
-In `bin/zotonic shell` (as administrator):
+On the node, with `scripts/node-eval.sh check.erl`:
 
 ```erlang
 C = z_acl:sudo(z:c(site)),
 Snap = import_bolt_check:snapshot(C),
-{ok, Report} = site_bolt:import("/path/to/dump.sql", C),
-import_bolt_check:changed(Snap, C).          % second run: []
-import_bolt_check:media_report(C).
-import_bolt_check:write_page_paths("/tmp/paths.txt", C).
+{ok, _} = site_bolt:import("/path/to/dump.sql", C),
+io:format("changed ~p~n", [import_bolt_check:changed(Snap, C)]),   % second run: []
+io:format("media ~p~n", [import_bolt_check:media_report(C)]),
+io:format("pages ~p~n", [import_bolt_check:write_page_paths("/tmp/paths.txt", C)]).
 ```
 
 In a terminal:
@@ -166,22 +168,45 @@ In a terminal:
 ```sh
 scripts/check-pages.sh /tmp/paths.txt https://site.test:8443
 scripts/check-old-urls.sh legacy/old-sitemap.xml https://site.test:8443 /nl /en
+scripts/build-check.sh -e site_tests -d _build/default/lib/site/ebin
 ```
 
-Also: compile without warnings (grep rebar's output for "warning"),
-eunit, Dialyzer, a fresh reinstall with import, a browser check at phone
-width, and the security checklist of `zotonic-security`.
+`build-check.sh` compiles, runs eunit and Dialyzer, and prints only
+warnings, failures and totals (PLT in `~/.cache/zotonic/bolt.plt`).
+Also: a fresh reinstall with import, a browser check at phone width, and
+the security checklist of `zotonic-security`.
 
 ## Running code on the node
 
-- `bin/zotonic shell` with a script: `file:script("/path/script.erl").`
-  Records are not available there; use tuples. End the shell with EOF
-  (Ctrl-D), never `q()`: that stops the node.
+- `scripts/node-eval.sh script.erl` (or `-e 'Expr.'`) runs code on the
+  node and prints only its output. Scripts are `file:script/1` files:
+  records are not available, use tuples; print with `io:format/2`. Never
+  end a node shell with `q()`: that stops the node.
 - `apps_user` is built by Zotonic (`z:m()`); load a changed module with
   `c:l(Module)`. A new template folder needs
   `zotonic_fileindexer:flush()` and `z_module_indexer:reindex(Context)`.
 - Long imports (media) take minutes: run them in a process that writes its
   result to a file, or from the admin panel.
+
+## Working efficiently
+
+Long sessions and noisy output cost the most. Keep the context small:
+
+- **One session per iteration.** Start with "continue with iteration N of
+  `doc/plan.md`"; the plan and this skill hold the context. Read
+  `doc/iterations.md` only for the background of a decision.
+- **Summaries before samples.** `mod_import_bolt:summary/1`, counts and the
+  check scripts first; print a single item, field or row only when a count
+  looks wrong. Never print whole records, field maps or dumps.
+- **Quiet commands.** Use `node-eval.sh` and `build-check.sh` instead of the
+  raw shell and rebar output; filter curl loops to counts and failures.
+- **Read files in parts.** Get a module's outline first
+  (`grep -n "^[a-z_]*(" file.erl`), then read only the functions you need.
+- **Browser:** `find` and `read_page` for elements and text; screenshots at
+  a reduced scale, or `zoom` on the part that matters.
+- **Model and effort:** routine work (field mapping, translations, CSS) does
+  not need the largest model or high effort; design decisions and reviews
+  do.
 
 ## Go-live notes
 
