@@ -21,6 +21,7 @@ map_test_() ->
         fun clean_html/0,
         fun url/0,
         fun image/0,
+        fun file_url/0,
         fun embeds/0,
         fun video_url/0,
         fun default_media/0,
@@ -139,6 +140,19 @@ url() ->
 
 files_options() ->
     import_bolt_map:options(#{ files_url => <<"https://example.com/files/">> }).
+
+file_url() ->
+    ?assertEqual(<<"https://example.com/files/2022-10/opdracht-klas-2.pdf">>,
+                 import_bolt_map:file_url(<<"2022-10/opdracht-klas-2.pdf">>, files_options())),
+    ?assertEqual(undefined, import_bolt_map:file_url(<<"a b.pdf">>, files_options())),
+    ?assertEqual(<<"https://example.com/files/a/B.PDF">>, import_bolt_map:file_url(<<"a/B.PDF">>, files_options())),
+    % No files_url, unsafe paths, other file types
+    ?assertEqual(undefined, import_bolt_map:file_url(<<"a.pdf">>, options())),
+    ?assertEqual(undefined, import_bolt_map:file_url(<<"../secret.pdf">>, files_options())),
+    ?assertEqual(undefined, import_bolt_map:file_url(<<"/etc/a.pdf">>, files_options())),
+    ?assertEqual(undefined, import_bolt_map:file_url(<<"a/b.php">>, files_options())),
+    ?assertEqual(undefined, import_bolt_map:file_url(<<"a.pdf.exe">>, files_options())),
+    ?assertEqual(undefined, import_bolt_map:file_url(undefined, files_options())).
 
 image_field(Filename) ->
     (field(<<"image">>, #{ <<"en">> => #{ <<"media">> => 32, <<"filename">> => Filename, <<"alt">> => <<>> } }))#{ type => <<"image">> }.

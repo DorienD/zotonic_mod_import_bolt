@@ -58,6 +58,7 @@
     url/2,
     clean_html/1,
     image/2,
+    file_url/2,
     embeds/2,
     video_url/1,
     bolt3_key/1,
@@ -91,7 +92,7 @@
     name := binary(),
     category := binary() | atom(),
     predicate := binary() | atom(),
-    source := {image, binary()} | {video, binary()},
+    source := {image, binary()} | {video, binary()} | {document, binary()},
     props := map(),
     update_existing => boolean()
 }.
@@ -479,9 +480,7 @@ image(#{ values := Values }, #{ files_url := FilesUrl, default_locale := Locale 
         {Filename, Image} ->
             case is_image_path(Filename) of
                 true ->
-                    Path = iolist_to_binary(lists:join($/, [
-                        z_url:url_path_encode(Segment) || Segment <- binary:split(Filename, <<"/">>, [ global ])
-                    ])),
+                    Path = encode_path(Filename),
                     MediaId = case maps:get(<<"media">>, Image, undefined) of
                         Id when is_integer(Id) -> Id;
                         _ -> erlang:phash2(Filename)
@@ -494,6 +493,24 @@ image(#{ values := Values }, #{ files_url := FilesUrl, default_locale := Locale 
             undefined
     end;
 image(_Field, _Options) ->
+    undefined.
+
+%% @doc The URL in Bolt's `files' folder (option `files_url') of a file
+%% name from a `file' or `filelist' field, for a `{document, Url}' media
+%% source. Only PDF files with a plain relative path are accepted; the import
+%% also checks that the download is a PDF. Returns `undefined' otherwise.
+-spec file_url(Filename, Options) -> binary() | undefined
+    when
+        Filename :: term(),
+        Options :: options().
+file_url(_Filename, #{ files_url := undefined }) ->
+    undefined;
+file_url(Filename, #{ files_url := FilesUrl }) when is_binary(Filename) ->
+    case is_document_path(Filename) of
+        true -> <<FilesUrl/binary, (encode_path(Filename))/binary>>;
+        false -> undefined
+    end;
+file_url(_Filename, _Options) ->
     undefined.
 
 %% Bolt 4 and 5 store `filename' (and the `media' id), Bolt 3 `file'.
@@ -625,6 +642,16 @@ is_path_segment(<<".">>) -> false;
 is_path_segment(<<"..">>) -> false;
 is_path_segment(S) ->
     re:run(S, <<"^[A-Za-z0-9._~-]*\\z">>) =/= nomatch.
+
+encode_path(Filename) ->
+    iolist_to_binary(lists:join($/, [
+        z_url:url_path_encode(Segment) || Segment <- binary:split(Filename, <<"/">>, [ global ])
+    ])).
+
+%% A relative path of plain segments, ending in `.pdf'.
+is_document_path(Filename) ->
+    re:run(Filename, <<"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\\.pdf\\z">>, [ caseless ]) =/= nomatch
+        andalso binary:match(Filename, <<"..">>) =:= nomatch.
 
 %% A relative path of plain segments, ending in an image extension.
 is_image_path(Filename) ->

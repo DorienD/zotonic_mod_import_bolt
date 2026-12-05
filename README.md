@@ -203,12 +203,13 @@ in `include/mod_import_bolt.hrl`:
   `update_existing => true` to also save the term's old paths there.
 - `#import_bolt_props{}` (foldl): change the properties, edges and media
   of an item. Media are maps with `name`, `category`, `predicate`, `source`
-  (`{image, Url}` or `{video, Url}`), `props` and optionally
+  (`{image, Url}`, `{video, Url}` or `{document, Url}`, a PDF), `props` and optionally
   `update_existing`. The helpers in `import_bolt_map` read Bolt fields: `field/2`,
   `text/2` (translated text), `html/2` (translated HTML, cleaned of
   Redactor's `<span style>` and empty paragraphs), `html_text/2` (HTML as
   plain text), `value/2` (untranslated value) and `url/2` (only `http`,
-  `https` and `mailto`), `image/2` (image URL in `files_url`), `embeds/2`
+  `https` and `mailto`), `image/2` (image URL in `files_url`), `file_url/2` (PDF URL in
+  `files_url`, for `file` and `filelist` fields), `embeds/2`
   (videos per language) and `video_url/1`.
 
 Example, in the site module:

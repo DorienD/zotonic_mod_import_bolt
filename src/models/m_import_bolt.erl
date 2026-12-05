@@ -456,30 +456,9 @@ maybe_fetch(Id, {_Type, Url} = Source, Context) ->
     end.
 
 fetch(Id, {image, Url}, Context) ->
-    try m_media:replace_url(Url, Id, #{}, Context) of
-        {ok, Id} ->
-            case m_media:get(Id, Context) of
-                #{ <<"mime">> := <<"image/", _/binary>> } ->
-                    set_source(Id, Url, Context);
-                Medium ->
-                    ?LOG_ERROR(#{
-                        in => zotonic_mod_import_bolt,
-                        text => <<"Bolt import: download is not an image, removed">>,
-                        result => error,
-                        reason => not_an_image,
-                        rsc_id => Id,
-                        url => Url,
-                        mime => maps:get(<<"mime">>, Medium, undefined)
-                    }),
-                    _ = m_media:delete(Id, Context),
-                    error
-            end;
-        {error, Reason} ->
-            fetch_error(Id, Url, Reason)
-    catch
-        Class:Reason ->
-            fetch_error(Id, Url, {Class, Reason})
-    end;
+    fetch_file(Id, Url, fun is_image_mime/1, not_an_image, Context);
+fetch(Id, {document, Url}, Context) ->
+    fetch_file(Id, Url, fun is_document_mime/1, not_a_document, Context);
 fetch(Id, {video, Url}, Context) ->
     try z_media_import:update(Id, Url, Context) of
         {ok, _} -> set_source(Id, Url, Context);
@@ -503,6 +482,45 @@ maybe_clear_location(Id, {image, _}, #{ keep_image_location := false }, Context)
     end;
 maybe_clear_location(_Id, _Source, _Opts, _Context) ->
     ok.
+
+%% Download a file and keep it only when Zotonic identifies it as the
+%% expected kind of file.
+fetch_file(Id, Url, IsAllowedMime, Refused, Context) ->
+    try m_media:replace_url(Url, Id, #{}, Context) of
+        {ok, Id} ->
+            Medium = m_media:get(Id, Context),
+            Mime = case Medium of
+                #{ <<"mime">> := M } -> M;
+                _ -> undefined
+            end,
+            case IsAllowedMime(Mime) of
+                true ->
+                    set_source(Id, Url, Context);
+                false ->
+                    ?LOG_ERROR(#{
+                        in => zotonic_mod_import_bolt,
+                        text => <<"Bolt import: download has the wrong type, removed">>,
+                        result => error,
+                        reason => Refused,
+                        rsc_id => Id,
+                        url => Url,
+                        mime => Mime
+                    }),
+                    _ = m_media:delete(Id, Context),
+                    error
+            end;
+        {error, Reason} ->
+            fetch_error(Id, Url, Reason)
+    catch
+        Class:Reason ->
+            fetch_error(Id, Url, {Class, Reason})
+    end.
+
+is_image_mime(<<"image/", _/binary>>) -> true;
+is_image_mime(_) -> false.
+
+is_document_mime(<<"application/pdf">>) -> true;
+is_document_mime(_) -> false.
 
 set_source(Id, Url, Context) ->
     {ok, Id} = m_rsc_update:update(Id, #{ ?SOURCE => Url }, [ {is_import, true} ], Context),
