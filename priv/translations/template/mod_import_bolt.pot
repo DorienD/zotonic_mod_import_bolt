@@ -149,6 +149,12 @@ msgid ""
 msgstr ""
 ""
 
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:313
+msgid ""
+"media skipped, the next import tries again"
+msgstr ""
+""
+
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:307
 msgid ""
 "unchanged"

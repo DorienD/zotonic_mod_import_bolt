@@ -113,6 +113,12 @@ How it works:
   answer Zotonic fetches the page. A medium is only fetched
   again when Bolt's source changes. The GPS position that `mod_media_exif`
   reads from photos is removed, unless `keep_image_location` is set.
+- Downloads are paced (`download_pause`). A 429 or 503 waits for the
+  server's `Retry-After` (at most two minutes) and is tried once more.
+  After `max_download_failures` failures in a row the import stops
+  downloading: a server that blocks the IP makes every download time out.
+  The files it skipped are listed as `not_fetched` and fetched by the next
+  import; a 404 is an error of that file only.
 - Old URLs: see "Redirects" below.
 
 The import does not save through `z_datamodel:manage/3` (as the WordPress
@@ -130,6 +136,8 @@ Options:
 | `reimport_deleted` | `false` | Import items again that were deleted in Zotonic |
 | `files_url` | `undefined` | Base URL of Bolt's `files` folder, for example `<<"https://example.com/files/">>`; images are only imported when set |
 | `keep_image_location` | `false` | Keep the GPS position of photos |
+| `download_pause` | `0` | Milliseconds to wait before each file download from `files_url`; use 1000 or more for a live server that may block the importing IP |
+| `max_download_failures` | `5` | Stop downloading after this many failures in a row (timeouts, 5xx, 429); `0` never stops |
 | `singular_slugs` | `#{}` | Singular slug of content types and taxonomies, for example `#{ <<"reviews">> => <<"review">>, <<"categories">> => <<"category">> }` (from `contenttypes.yaml` and `taxonomy.yaml`) |
 | `viewless` | `[]` | Content types with `viewless: true` in Bolt; they get no old paths |
 | `prefix` | `<<"bolt_">>` | Bolt table prefix |

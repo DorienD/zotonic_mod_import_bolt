@@ -91,6 +91,10 @@ msgstr "media gedownload"
 msgid "media failed"
 msgstr "media mislukt"
 
+#: zotonic_mod_import_bolt/src/mod_import_bolt.erl:313
+msgid "media skipped, the next import tries again"
+msgstr "media overgeslagen, de volgende import probeert het opnieuw"
+
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:301
 msgid "unchanged"
 msgstr "ongewijzigd"

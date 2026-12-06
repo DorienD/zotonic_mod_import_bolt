@@ -231,6 +231,11 @@ Collect these in the plan, even when the go-live is done by hand:
 
 - The final import must run before the domain moves (images come from the
   old site).
+- Old servers block an IP after a burst of downloads. Import from the live
+  site with `download_pause` (1000 ms or more); the import stops after
+  `max_download_failures` failures in a row and the next run fetches the
+  rest. Or ask the host to allow the importing IP, or import from a copy of
+  `files/` with `download_pause => 0`.
 - Production config: `{environment, production}`, a strong admin password,
   no `mod_development`, HTTPS, `hostalias`.
 - Analytics IDs only on production.

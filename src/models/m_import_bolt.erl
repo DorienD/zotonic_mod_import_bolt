@@ -46,7 +46,8 @@ Bolt content items `{error, no_content}`. See
 The report counts what happened: `created`, `updated` (names),
 `unchanged`, `skipped_deleted` (names), `skipped_other_module` (names),
 `skipped_error` (names), `edges_added` and `media` (`fetched`,
-`unchanged`, `failed`, `skipped_deleted`, `skipped_other_module`).
+`unchanged`, `failed`, `skipped_deleted`, `skipped_other_module`, and
+`not_fetched`: files not downloaded after too many failures in a row).
 
 `datamodel/3` builds the mapped content as a `#datamodel{}` with a report,
 from data read with `mod_import_bolt:read/1`. It changes nothing and checks
@@ -413,53 +414,78 @@ store_hashes(Id, Hashes, Keys, Context) ->
 
 %% Media
 
+%% Files are downloaded with a pause, and no longer after too many failures
+%% in a row (see `import_bolt_download'); the files not downloaded are
+%% reported as `not_fetched' and fetched by the next import.
 import_media(Media, Opts, Context) ->
-    Results = [ {Name, import_medium(M, Opts, Context)} || #{ name := Name } = M <- Media ],
+    {Results, Download} = lists:mapfoldl(
+        fun(#{ name := Name } = M, Download) ->
+            {Result, Download1} = import_medium(M, Opts, Download, Context),
+            {{Name, Result}, Download1}
+        end,
+        import_bolt_download:new(Opts),
+        Media),
+    case import_bolt_download:is_stopped(Download) of
+        true ->
+            ?LOG_ERROR(#{
+                in => zotonic_mod_import_bolt,
+                text => <<"Bolt import stopped downloading media after failures in a row: is the server blocking us?">>,
+                result => error,
+                reason => download_stopped,
+                failures => maps:get(failures, Download)
+            });
+        false ->
+            ok
+    end,
     Names = fun(R) -> [ N || {N, R1} <- Results, R1 =:= R ] end,
     #{
         fetched => length(Names(fetched)),
         unchanged => length(Names(unchanged)),
         skipped_deleted => Names(deleted),
         skipped_other_module => Names(other_module),
-        failed => Names(error)
+        failed => Names(error),
+        not_fetched => Names(stopped)
     }.
 
-import_medium(#{ name := Name, category := Cat, source := Source, props := Props } = M, Opts, Context) ->
+import_medium(#{ name := Name, category := Cat, source := Source, props := Props } = M, Opts, Download, Context) ->
     IsDeleted = not maps:get(reimport_deleted, Opts) andalso is_deleted(Name, Context),
     case IsDeleted of
         true ->
-            deleted;
+            {deleted, Download};
         false ->
             case save(Name, Cat, Props, maps:get(update_existing, M, false), Context) of
                 Saved when Saved =:= created; Saved =:= updated; Saved =:= unchanged ->
                     Id = m_rsc:rid(Name, Context),
-                    Result = maybe_fetch(Id, Source, Context),
+                    {Result, Download1} = maybe_fetch(Id, Source, Download, Context),
                     ok = maybe_clear_location(Id, Source, Opts, Context),
-                    Result;
+                    {Result, Download1};
                 Other ->
-                    Other
+                    {Other, Download}
             end
     end.
 
 %% Download when the resource has no medium yet, or when Bolt's source is
 %% another file or video than the one imported before.
 %% The stored source is HTML-escaped when it is saved (`&' as `&amp;').
-maybe_fetch(Id, {_Type, Url} = Source, Context) ->
+maybe_fetch(Id, {_Type, Url} = Source, Download, Context) ->
     HasMedium = m_media:get(Id, Context) =/= undefined,
     Stored = case m_rsc:p_no_acl(Id, ?SOURCE, Context) of
         S when is_binary(S) -> z_html:unescape(S);
         _ -> undefined
     end,
     case HasMedium andalso Stored =:= Url of
-        true -> unchanged;
-        false -> fetch(Id, Source, Context)
+        true -> {unchanged, Download};
+        false -> fetch(Id, Source, Download, Context)
     end.
 
-fetch(Id, {image, Url}, Context) ->
-    fetch_file(Id, Url, fun is_image_mime/1, not_an_image, Context);
-fetch(Id, {document, Url}, Context) ->
-    fetch_file(Id, Url, fun is_document_mime/1, not_a_document, Context);
-fetch(Id, {video, Url}, Context) ->
+fetch(Id, {image, Url}, Download, Context) ->
+    fetch_file(Id, Url, fun is_image_mime/1, not_an_image, Download, Context);
+fetch(Id, {document, Url}, Download, Context) ->
+    fetch_file(Id, Url, fun is_document_mime/1, not_a_document, Download, Context);
+fetch(Id, {video, Url}, Download, Context) ->
+    {fetch_video(Id, Url, Context), Download}.
+
+fetch_video(Id, Url, Context) ->
     try z_media_import:update(Id, video_import(Url, Context), Context) of
         {ok, _} -> set_source(Id, Url, Context);
         {error, Reason} -> fetch_error(Id, Url, Reason)
@@ -500,36 +526,35 @@ maybe_clear_location(_Id, _Source, _Opts, _Context) ->
 
 %% Download a file and keep it only when Zotonic identifies it as the
 %% expected kind of file.
-fetch_file(Id, Url, IsAllowedMime, Refused, Context) ->
-    try m_media:replace_url(Url, Id, #{}, Context) of
-        {ok, Id} ->
-            Medium = m_media:get(Id, Context),
-            Mime = case Medium of
-                #{ <<"mime">> := M } -> M;
-                _ -> undefined
-            end,
-            case IsAllowedMime(Mime) of
-                true ->
-                    set_source(Id, Url, Context);
-                false ->
-                    ?LOG_ERROR(#{
-                        in => zotonic_mod_import_bolt,
-                        text => <<"Bolt import: download has the wrong type, removed">>,
-                        result => error,
-                        reason => Refused,
-                        rsc_id => Id,
-                        url => Url,
-                        mime => Mime
-                    }),
-                    _ = m_media:delete(Id, Context),
-                    error
-            end;
-        {error, Reason} ->
-            fetch_error(Id, Url, Reason)
-    catch
-        Class:Reason ->
-            fetch_error(Id, Url, {Class, Reason})
-    end.
+fetch_file(Id, Url, IsAllowedMime, Refused, Download, Context) ->
+    {Result, Download1} = import_bolt_download:replace_url(Url, Id, Download, Context),
+    {check_file(Id, Url, Result, IsAllowedMime, Refused, Context), Download1}.
+
+check_file(Id, Url, {ok, Id}, IsAllowedMime, Refused, Context) ->
+    Mime = case m_media:get(Id, Context) of
+        #{ <<"mime">> := M } -> M;
+        _ -> undefined
+    end,
+    case IsAllowedMime(Mime) of
+        true ->
+            set_source(Id, Url, Context);
+        false ->
+            ?LOG_ERROR(#{
+                in => zotonic_mod_import_bolt,
+                text => <<"Bolt import: download has the wrong type, removed">>,
+                result => error,
+                reason => Refused,
+                rsc_id => Id,
+                url => Url,
+                mime => Mime
+            }),
+            _ = m_media:delete(Id, Context),
+            error
+    end;
+check_file(_Id, _Url, stopped, _IsAllowedMime, _Refused, _Context) ->
+    stopped;
+check_file(Id, Url, {error, Reason}, _IsAllowedMime, _Refused, _Context) ->
+    fetch_error(Id, Url, Reason).
 
 is_image_mime(<<"image/", _/binary>>) -> true;
 is_image_mime(_) -> false.

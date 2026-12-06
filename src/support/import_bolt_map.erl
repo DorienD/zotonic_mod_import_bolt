@@ -81,6 +81,8 @@
     reimport_deleted := boolean(),
     files_url := binary() | undefined,
     keep_image_location := boolean(),
+    download_pause := non_neg_integer(),
+    max_download_failures := non_neg_integer(),
     singular_slugs := #{ binary() => binary() },
     viewless := [ binary() ],
     prefix => binary()
@@ -136,6 +138,8 @@ options(Options) ->
             reimport_deleted => false,
             files_url => undefined,
             keep_image_location => false,
+            download_pause => 0,
+            max_download_failures => 5,
             singular_slugs => #{},
             viewless => []
         },

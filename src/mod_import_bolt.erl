@@ -299,7 +299,7 @@ report_text(Report, Context) ->
         unchanged := Unchanged,
         skipped_deleted := Deleted,
         skipped_error := Errors,
-        media := #{ fetched := Fetched, failed := Failed }
+        media := #{ fetched := Fetched, failed := Failed } = Media
     } = Report,
     Counts = [
         {?__("created", Context), Created},
@@ -308,7 +308,8 @@ report_text(Report, Context) ->
         {?__("deleted in Zotonic, not imported", Context), length(Deleted)},
         {?__("errors", Context), length(Errors)},
         {?__("media downloaded", Context), Fetched},
-        {?__("media failed", Context), length(Failed)}
+        {?__("media failed", Context), length(Failed)},
+        {?__("media skipped, the next import tries again", Context), length(maps:get(not_fetched, Media, []))}
     ],
     iolist_to_binary([
         ?__("The Bolt import is done.", Context), " ",
