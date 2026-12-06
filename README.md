@@ -107,7 +107,10 @@ How it works:
 - A Bolt field that is emptied keeps its old value in Zotonic.
 - Media: images are downloaded from Bolt's `files` folder (option
   `files_url`) and checked to be images; YouTube and Vimeo videos become
-  video embeds (Bolt's embed HTML is never used). A medium is only fetched
+  video embeds (Bolt's embed HTML is never used). Their metadata comes
+  from the services' oEmbed APIs, as YouTube rate limits and Vimeo blocks
+  fetches of the video pages (`import_bolt_oembed`); without an oEmbed
+  answer Zotonic fetches the page. A medium is only fetched
   again when Bolt's source changes. The GPS position that `mod_media_exif`
   reads from photos is removed, unless `keep_image_location` is set.
 - Old URLs: see "Redirects" below.

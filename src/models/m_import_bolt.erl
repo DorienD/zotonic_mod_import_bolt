@@ -460,12 +460,27 @@ fetch(Id, {image, Url}, Context) ->
 fetch(Id, {document, Url}, Context) ->
     fetch_file(Id, Url, fun is_document_mime/1, not_a_document, Context);
 fetch(Id, {video, Url}, Context) ->
-    try z_media_import:update(Id, Url, Context) of
+    try z_media_import:update(Id, video_import(Url, Context), Context) of
         {ok, _} -> set_source(Id, Url, Context);
         {error, Reason} -> fetch_error(Id, Url, Reason)
     catch
         Class:Reason ->
             fetch_error(Id, Url, {Class, Reason})
+    end.
+
+%% The media import of a video. YouTube and Vimeo block fetches of their
+%% video pages, so their metadata comes from the oEmbed API (see
+%% `import_bolt_oembed'); otherwise, or without an oEmbed answer, Zotonic
+%% fetches the page.
+video_import(Url, Context) ->
+    case import_bolt_oembed:metadata(Url, Context) of
+        {ok, MD} ->
+            case z_media_import:url_import_props(MD, Context) of
+                {ok, [ #media_import_props{ category = video } = MI | _ ]} -> MI;
+                _ -> Url
+            end;
+        {error, _} ->
+            Url
     end.
 
 %% mod_media_exif copies the GPS position of a photo to `location_lat' and
