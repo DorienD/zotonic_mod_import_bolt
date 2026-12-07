@@ -77,7 +77,7 @@ msgstr ""
 
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:252
 msgid ""
-"The Bolt import has started. A message appears when it is done."
+"The Bolt import has started. Its progress is shown in the import log."
 msgstr ""
 ""
 
@@ -96,7 +96,7 @@ msgstr ""
 #: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:20
 msgid ""
 "The import runs in the background; this can take several minutes when "
-"images are downloaded. A message appears on this page when it is done."
+"images are downloaded. The import log below shows when it is done."
 msgstr ""
 ""
 
@@ -164,5 +164,59 @@ msgstr ""
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:306
 msgid ""
 "updated"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"Import log"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"Started"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"Finished"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"Status"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"File"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"Running"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"Done"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"Failed"
+msgstr ""
+""
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid ""
+"Interrupted"
 msgstr ""
 ""

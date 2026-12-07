@@ -17,8 +17,10 @@
             </label>
         </div>
         <button class="btn btn-primary" type="submit">{_ Start import _}</button>
-        <p class="help-block">{_ The import runs in the background; this can take several minutes when images are downloaded. A message appears on this page when it is done. _}</p>
+        <p class="help-block">{_ The import runs in the background; this can take several minutes when images are downloaded. The import log below shows when it is done. _}</p>
     </form>
+
+    {% live template="_admin_import_bolt_log.tpl" topic="bridge/origin/model/import_bolt/event/import_log" %}
 {% endblock %}
 {% endcompose %}
 {% endif %}

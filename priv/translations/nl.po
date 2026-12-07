@@ -44,8 +44,8 @@ msgid "The Bolt import failed. See the log for details."
 msgstr "De Bolt-import is mislukt. Bekijk het log voor details."
 
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:246
-msgid "The Bolt import has started. A message appears when it is done."
-msgstr "De Bolt-import is gestart. Je krijgt een melding als die klaar is."
+msgid "The Bolt import has started. Its progress is shown in the import log."
+msgstr "De Bolt-import is gestart. De voortgang staat in het importlog."
 
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:308
 msgid "The Bolt import is done."
@@ -56,8 +56,8 @@ msgid "The Bolt import stopped with an error. See the log for details."
 msgstr "De Bolt-import is gestopt door een fout. Bekijk het log voor details."
 
 #: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:20
-msgid "The import runs in the background; this can take several minutes when images are downloaded. A message appears on this page when it is done."
-msgstr "De import loopt op de achtergrond; dat kan enkele minuten duren als er afbeeldingen worden gedownload. Op deze pagina verschijnt een melding als die klaar is."
+msgid "The import runs in the background; this can take several minutes when images are downloaded. The import log below shows when it is done."
+msgstr "De import loopt op de achtergrond; dat kan enkele minuten duren als er afbeeldingen worden gedownload. Het importlog hieronder laat zien wanneer die klaar is."
 
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:318
 msgid "This file has no Bolt content. Choose a database dump of a Bolt site."
@@ -102,3 +102,39 @@ msgstr "ongewijzigd"
 #: zotonic_mod_import_bolt/src/mod_import_bolt.erl:300
 msgid "updated"
 msgstr "bijgewerkt"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "Import log"
+msgstr "Importlog"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "Started"
+msgstr "Gestart"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "Finished"
+msgstr "Beëindigd"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "Status"
+msgstr "Status"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "File"
+msgstr "Bestand"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "Running"
+msgstr "Bezig"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "Done"
+msgstr "Klaar"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "Failed"
+msgstr "Mislukt"
+
+#: zotonic_mod_import_bolt/priv/templates/_admin_import_bolt_log.tpl
+msgid "Interrupted"
+msgstr "Onderbroken"

@@ -74,7 +74,9 @@ prefix, `#{ locale => <<"nl_NL">> }` for the locale of Bolt 3 values.
 From the admin: **Admin › Imports › Bolt import**. Upload the dump, and
 optionally check *Import items again that were deleted*. The import runs in
 the background; a message with the counts appears on the page when it is
-done, and the result is logged. Only one import runs at a time per site.
+done, and the result is logged. The import log on the panel shows when the
+last ten imports started and finished, with their counts, and updates while
+the page is open. Only one import runs at a time per site.
 The uploaded file is deleted when the import is done. The admin panel takes
 its options from the site (see "Site mapping").
 

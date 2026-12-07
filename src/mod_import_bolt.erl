@@ -49,8 +49,10 @@ temporary files on the server during the import.
 
 Import from **Admin › Imports › Bolt import**: upload the dump and start the
 import. It runs in the background; a message with the results appears when it
-is done, and the results are logged. The uploaded file is deleted after the
-import. Only one import runs at a time per site.
+is done, and the results are logged. The import log on the panel shows when
+the last ten imports started and finished, with their results, and updates
+while the page is open. The uploaded file is deleted after the import. Only
+one import runs at a time per site.
 
 Or from `bin/zotonic shell`:
 
@@ -117,6 +119,7 @@ permissions and change nothing.
 
 -export([
     event/2,
+    is_import_running/1,
     options/1,
     read/1,
     read/2,
@@ -151,6 +154,13 @@ event(#submit{ message = {bolt_upload, []} }, Context) ->
         false ->
             z_render:growl_error(?__("You are not allowed to import.", Context), Context)
     end.
+
+%% @doc Check if an admin import is running.
+-spec is_import_running(Context) -> boolean()
+    when
+        Context :: z:context().
+is_import_running(Context) ->
+    is_pid(z_proc:whereis(?IMPORT_PROC, Context)).
 
 %% @doc The import options of the site (`#import_bolt_options{}'), or no
 %% options.
@@ -249,7 +259,7 @@ start_import(#upload{ tmpfile = TmpFile, tmpmonitor = TmpMonitor, filename = Fil
 % Texts in separate clauses: the .pot scanner does not look inside
 % receive and try expressions.
 status_text(started, Context) ->
-    ?__("The Bolt import has started. A message appears when it is done.", Context);
+    ?__("The Bolt import has started. Its progress is shown in the import log.", Context);
 status_text(running, Context) ->
     ?__("A Bolt import is already running. Try again when it is done.", Context);
 status_text(not_started, Context) ->
@@ -266,9 +276,10 @@ run_import(TmpFile, Filename, Options, Context) ->
         file => Filename,
         user_id => z_acl:user(Context)
     }),
-    Action = try m_import_bolt:import(TmpFile, Options, Context) of
+    import_bolt_log:started(Filename, z_acl:user(Context), Context),
+    {Status, Text} = try m_import_bolt:import(TmpFile, Options, Context) of
         {ok, Report} ->
-            {growl, [ {text, report_text(Report, Context)}, {stay, true} ]};
+            {done, report_text(Report, Context)};
         {error, Reason} ->
             ?LOG_ERROR(#{
                 in => zotonic_mod_import_bolt,
@@ -277,7 +288,7 @@ run_import(TmpFile, Filename, Options, Context) ->
                 reason => Reason,
                 file => Filename
             }),
-            {growl, [ {text, error_text(Reason, Context)}, {type, error}, {stay, true} ]}
+            {error, error_text(Reason, Context)}
     catch
         Class:Error:Stack ->
             ?LOG_ERROR(#{
@@ -288,9 +299,13 @@ run_import(TmpFile, Filename, Options, Context) ->
                 stack => Stack,
                 file => Filename
             }),
-            {growl, [ {text, error_text(crashed, Context)}, {type, error}, {stay, true} ]}
+            {error, error_text(crashed, Context)}
     end,
-    z_notifier:first(#page_actions{ actions = [ Action ] }, Context).
+    import_bolt_log:finished(Status, Text, Context),
+    z_notifier:first(#page_actions{ actions = [ growl(Status, Text) ] }, Context).
+
+growl(done, Text) -> {growl, [ {text, Text}, {stay, true} ]};
+growl(error, Text) -> {growl, [ {text, Text}, {type, error}, {stay, true} ]}.
 
 report_text(Report, Context) ->
     #{

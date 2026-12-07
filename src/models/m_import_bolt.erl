@@ -24,10 +24,13 @@
     ]
 }).
 -moduledoc("
-Import a Bolt CMS 3, 4 or 5 dump into Zotonic (see `mod_import_bolt`). This model
-has no template, HTTP or MQTT paths: `m_get/3` always returns
-`{error, unknown_path}`. Use the Erlang functions from server code or
-`bin/zotonic shell`.
+Import a Bolt CMS 3, 4 or 5 dump into Zotonic (see `mod_import_bolt`). The
+only template path is `m.import_bolt.import_log`: the last ten admin imports,
+newest first, with `started`, `finished`, `status` (`running`, `done`,
+`error` or `interrupted`), `filename`, `user_id` and the result `text`. It
+is for users who may use `mod_import_bolt`; changes are published on
+`model/import_bolt/event/import_log`. Use the Erlang functions from server
+code or `bin/zotonic shell`.
 
 ## Importing
 
@@ -98,12 +101,20 @@ again.
 -define(HASHES, <<"import_bolt_hashes">>).
 -define(SOURCE, <<"import_bolt_source">>).
 
-%% @doc Nothing is exposed to templates or the API.
--spec m_get(Path, Msg, Context) -> {error, unknown_path}
+%% @doc The log of the admin imports, for users who may use mod_import_bolt.
+-spec m_get(Path, Msg, Context) -> {ok, {Runs, Rest}} | {error, Reason}
     when
         Path :: list(),
         Msg :: zotonic_model:opt_msg(),
-        Context :: z:context().
+        Context :: z:context(),
+        Runs :: [ import_bolt_log:run() ],
+        Rest :: list(),
+        Reason :: eacces | unknown_path.
+m_get([ <<"import_log">> | Rest ], _Msg, Context) ->
+    case z_acl:is_allowed(use, ?MODULE_NAME, Context) of
+        true -> {ok, {import_bolt_log:list(Context), Rest}};
+        false -> {error, eacces}
+    end;
 m_get(_Path, _Msg, _Context) ->
     {error, unknown_path}.
 
