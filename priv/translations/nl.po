@@ -28,8 +28,8 @@ msgid "Import items again that were deleted"
 msgstr "Importeer verwijderde items opnieuw"
 
 #: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:5
-msgid "Import the content of a Bolt CMS 4 site from its database dump (.sql). Running the import again updates what changed in Bolt and keeps the changes made in Zotonic."
-msgstr "Importeer de inhoud van een Bolt CMS 4-site uit de databasedump (.sql). Een nieuwe import werkt bij wat in Bolt is veranderd en houdt de wijzigingen die in Zotonic zijn gemaakt."
+msgid "Import the content of a Bolt CMS 3, 4 or 5 site from its database dump (.sql). Running the import again updates what changed in Bolt and keeps the changes made in Zotonic."
+msgstr "Importeer de inhoud van een Bolt CMS 3-, 4- of 5-site uit de databasedump (.sql). Een nieuwe import werkt bij wat in Bolt is veranderd en houdt de wijzigingen die in Zotonic zijn gemaakt."
 
 #: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:19
 msgid "Start import"

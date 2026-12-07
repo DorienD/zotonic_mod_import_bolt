@@ -2,7 +2,7 @@
 {% if m.acl.use.mod_import_bolt %}
 {% compose "_admin_maintenance_panel.tpl" title=_"Bolt import" panel_id="import-bolt" %}
 {% block tools %}
-    <p>{_ Import the content of a Bolt CMS 4 site from its database dump (.sql). Running the import again updates what changed in Bolt and keeps the changes made in Zotonic. _}</p>
+    <p>{_ Import the content of a Bolt CMS 3, 4 or 5 site from its database dump (.sql). Running the import again updates what changed in Bolt and keeps the changes made in Zotonic. _}</p>
 
     {% wire id=#bolt type="submit" postback={bolt_upload} delegate=`mod_import_bolt` %}
     <form id="{{ #bolt }}" method="POST" action="postback" class="form">

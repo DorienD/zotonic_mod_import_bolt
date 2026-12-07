@@ -51,7 +51,7 @@ msgstr ""
 
 #: zotonic_mod_import_bolt/priv/templates/_admin_import_tools.tpl:5
 msgid ""
-"Import the content of a Bolt CMS 4 site from its database dump (.sql). "
+"Import the content of a Bolt CMS 3, 4 or 5 site from its database dump (.sql). "
 "Running the import again updates what changed in Bolt and keeps the "
 "changes made in Zotonic."
 msgstr ""
