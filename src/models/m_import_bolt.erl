@@ -296,7 +296,8 @@ content_props(Content, #{ name := Name, category := Cat }, Names, Opts, Context)
         options = Opts
     },
     #{ props := Props, edges := Edges } = Acc = z_notifier:foldl(Notification, Acc0, Context),
-    {Name, Cat, Props, Edges, maps:get(media, Acc, [])}.
+    {Props1, Linked} = import_bolt_files:links(Props, Opts),
+    {Name, Cat, Props1, Edges, maps:get(media, Acc, []) ++ Linked}.
 
 %% Media shared by several items are imported once.
 unique_media(Media) ->
@@ -493,6 +494,8 @@ fetch(Id, {image, Url}, Download, Context) ->
     fetch_file(Id, Url, fun is_image_mime/1, not_an_image, Download, Context);
 fetch(Id, {document, Url}, Download, Context) ->
     fetch_file(Id, Url, fun is_document_mime/1, not_a_document, Download, Context);
+fetch(Id, {file, Url}, Download, Context) ->
+    fetch_file(Id, Url, fun import_bolt_files:is_allowed_mime/1, not_allowed, Download, Context);
 fetch(Id, {video, Url}, Download, Context) ->
     {fetch_video(Id, Url, Context), Download}.
 

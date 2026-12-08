@@ -115,6 +115,12 @@ How it works:
   answer Zotonic fetches the page. A medium is only fetched
   again when Bolt's source changes. The GPS position that `mod_media_exif`
   reads from photos is removed, unless `keep_image_location` is set.
+- Files linked from texts (`<a href="/files/…">`, `<img src=…>`, also on
+  the `site_hosts`) are imported as media named `bolt_file_<hash>` of their
+  path, and the links point to `/media/inline/id/<name>`
+  (`import_bolt_files`). Only images (no SVG), audio, video, PDF and office
+  files are taken. A file that cannot be downloaded keeps its resource:
+  upload the file there and the links work.
 - Downloads are paced (`download_pause`). A 429 or 503 waits for the
   server's `Retry-After` (at most two minutes) and is tried once more.
   After `max_download_failures` failures in a row the import stops
@@ -138,6 +144,7 @@ Options:
 | `reimport_deleted` | `false` | Import items again that were deleted in Zotonic |
 | `files_url` | `undefined` | Base URL of Bolt's `files` folder, for example `<<"https://example.com/files/">>`; images are only imported when set |
 | `keep_image_location` | `false` | Keep the GPS position of photos |
+| `site_hosts` | `[]` | Hosts of the old site, such as `<<"www.example.com">>`: absolute links to its `files` folder in texts are imported too |
 | `download_pause` | `0` | Milliseconds to wait before each file download from `files_url`; use 1000 or more for a live server that may block the importing IP |
 | `max_download_failures` | `5` | Stop downloading after this many failures in a row (timeouts, 5xx, 429); `0` never stops |
 | `singular_slugs` | `#{}` | Singular slug of content types and taxonomies, for example `#{ <<"reviews">> => <<"review">>, <<"categories">> => <<"category">> }` (from `contenttypes.yaml` and `taxonomy.yaml`) |

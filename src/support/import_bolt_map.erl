@@ -61,6 +61,7 @@
     file_url/2,
     embeds/2,
     video_url/1,
+    encode_path/1,
     bolt3_key/1,
     unwrap/1,
     language/1,
@@ -80,6 +81,7 @@
     categories := #{ binary() => binary() | atom() },
     reimport_deleted := boolean(),
     files_url := binary() | undefined,
+    site_hosts := [ binary() ],
     keep_image_location := boolean(),
     download_pause := non_neg_integer(),
     max_download_failures := non_neg_integer(),
@@ -93,8 +95,8 @@
 -type media_spec() :: #{
     name := binary(),
     category := binary() | atom(),
-    predicate := binary() | atom(),
-    source := {image, binary()} | {video, binary()} | {document, binary()},
+    predicate => binary() | atom(),
+    source := {image, binary()} | {video, binary()} | {document, binary()} | {file, binary()},
     props := map(),
     update_existing => boolean()
 }.
@@ -137,6 +139,7 @@ options(Options) ->
             categories => #{},
             reimport_deleted => false,
             files_url => undefined,
+            site_hosts => [],
             keep_image_location => false,
             download_pause => 0,
             max_download_failures => 5,
@@ -647,6 +650,10 @@ is_path_segment(<<"..">>) -> false;
 is_path_segment(S) ->
     re:run(S, <<"^[A-Za-z0-9._~-]*\\z">>) =/= nomatch.
 
+%% @doc A path in Bolt's `files' folder with its segments URL-encoded.
+-spec encode_path(Filename) -> binary()
+    when
+        Filename :: binary().
 encode_path(Filename) ->
     iolist_to_binary(lists:join($/, [
         z_url:url_path_encode(Segment) || Segment <- binary:split(Filename, <<"/">>, [ global ])

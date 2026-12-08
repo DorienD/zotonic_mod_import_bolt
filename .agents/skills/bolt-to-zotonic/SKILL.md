@@ -162,6 +162,10 @@ Decided, do not research again:
 - Listing pages (`/reviews`) and fixed routes go in the site's datamodel as
   `alternative_uris` of its own pages.
 - Old image URLs (`/files/`, `/thumbs/`) are not redirected.
+- Links to `files/` inside texts are imported: the file becomes a media
+  resource and the link points to it (`import_bolt_files`). Set
+  `site_hosts` for absolute links to the old site. Files missing from
+  Bolt's `files/` keep an empty resource: list them for the editor.
 - The production host aliases (`www.`) go in `hostalias`.
 
 ## Checks
