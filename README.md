@@ -121,6 +121,10 @@ How it works:
   (`import_bolt_files`). Only images (no SVG), audio, video, PDF and office
   files are taken. A file that cannot be downloaded keeps its resource:
   upload the file there and the links work.
+- Files are downloaded by the import itself (`import_bolt_download`), not
+  with Zotonic's fetcher: that always sends an `Accept-Charset` header,
+  which some web firewalls answer with a 404. A plain GET, at most 200 MB,
+  no redirects; Zotonic still identifies the saved file.
 - Downloads are paced (`download_pause`). A 429 or 503 waits for the
   server's `Retry-After` (at most two minutes) and is tried once more.
   After `max_download_failures` failures in a row the import stops

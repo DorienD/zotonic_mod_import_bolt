@@ -18,6 +18,13 @@
 %%
 %% An answer such as a 404 is not a failure of the server: it counts as an
 %% error of that file only.
+%%
+%% The import downloads the file itself instead of with
+%% `m_media:replace_url/4': Zotonic's fetcher always sends an `Accept-Charset'
+%% header, which some web firewalls answer with a 404 (an old site did from
+%% 2026-12-14). The request is a plain GET with a size limit and a timeout,
+%% without redirects; the file is then saved as an upload, so Zotonic still
+%% identifies it.
 %% @end
 
 %% Copyright 2026 Dorien
@@ -52,9 +59,17 @@
 
 -export_type([ state/0 ]).
 
+-include_lib("zotonic_core/include/zotonic.hrl").
+
 %% Wait for a 429 or 503 without `Retry-After', and the longest wait (ms).
 -define(RETRY_DEFAULT, 30000).
 -define(RETRY_MAX, 120000).
+
+%% Download limits: the largest file, the wait for the connection and for each
+%% part of the answer (ms).
+-define(MAX_SIZE, 200 * 1024 * 1024).
+-define(CONNECT_TIMEOUT, 15000).
+-define(TIMEOUT, 60000).
 
 %% @doc The download state of an import, from its options `download_pause'
 %% and `max_download_failures'.
@@ -95,7 +110,7 @@ replace_url(Url, Id, State, Context) ->
 download(Url, Id, #{ pause := Pause } = State, MayRetry, Context) ->
     pause(Pause),
     Result = try
-        m_media:replace_url(Url, Id, #{}, Context)
+        replace_file(Url, Id, Context)
     catch
         Class:Reason -> {error, {Class, Reason}}
     end,
@@ -105,6 +120,92 @@ download(Url, Id, #{ pause := Pause } = State, MayRetry, Context) ->
             download(Url, Id, State, false, Context);
         _ ->
             Result
+    end.
+
+replace_file(Url, Id, Context) ->
+    case fetch(Url) of
+        {ok, File} ->
+            Upload = #upload{ filename = filename(Url), tmpfile = File },
+            Result = m_media:replace_file(Upload, Id, Context),
+            _ = file:delete(File),
+            Result;
+        {error, _} = Error ->
+            Error
+    end.
+
+%% The decoded last segment of the URL's path, for the file's name and type.
+filename(Url) ->
+    #{ path := Path } = uri_string:parse(Url),
+    case uri_string:percent_decode(filename:basename(Path)) of
+        Name when is_binary(Name) -> Name;
+        _ -> filename:basename(Path)
+    end.
+
+%% Download a file to a temporary file. HTTP errors are returned like
+%% Zotonic's fetcher does: `{Code, Url, Headers, Size, Body}'.
+fetch(Url) ->
+    case uri_string:parse(Url) of
+        #{ scheme := Scheme, host := Host } when Scheme =:= <<"https">>; Scheme =:= <<"http">> ->
+            File = z_tempfile:new(),
+            {ok, Fd} = file:open(File, [ write, raw, binary ]),
+            Result = try
+                request(Url, Host, Fd)
+            after
+                file:close(Fd)
+            end,
+            case Result of
+                ok ->
+                    {ok, File};
+                {error, _} = Error ->
+                    _ = file:delete(File),
+                    Error
+            end;
+        _ ->
+            {error, url}
+    end.
+
+request(Url, Host, Fd) ->
+    Headers = [
+        {"User-Agent", "Zotonic Bolt import"},
+        {"Accept", "*/*"},
+        {"Accept-Encoding", "identity"}
+    ],
+    HttpOptions = [
+        {autoredirect, false},
+        {connect_timeout, ?CONNECT_TIMEOUT},
+        {ssl, tls_certificate_check:options(Host)}
+    ],
+    Options = [ {sync, false}, {stream, {self, once}}, {body_format, binary} ],
+    case httpc:request(get, {binary_to_list(Url), Headers}, HttpOptions, Options) of
+        {ok, ReqId} -> receive_body(ReqId, undefined, Url, Fd, 0);
+        {error, _} = Error -> Error
+    end.
+
+%% A 2xx answer streams: after `stream_start' and after each part the
+%% stream's process is asked for the next part. Other answers come whole.
+receive_body(ReqId, Pid, Url, Fd, Size) ->
+    receive
+        {http, {ReqId, stream_start, _Hs, StreamPid}} ->
+            ok = httpc:stream_next(StreamPid),
+            receive_body(ReqId, StreamPid, Url, Fd, Size);
+        {http, {ReqId, stream, Data}} when Size + byte_size(Data) > ?MAX_SIZE ->
+            ok = httpc:cancel_request(ReqId),
+            {error, file_too_large};
+        {http, {ReqId, stream, Data}} ->
+            ok = file:write(Fd, Data),
+            ok = httpc:stream_next(Pid),
+            receive_body(ReqId, Pid, Url, Fd, Size + byte_size(Data));
+        {http, {ReqId, stream_end, _Hs}} ->
+            ok;
+        {http, {ReqId, {{_Version, Code, _Reason}, _Hs, Body}}} when Code >= 200, Code < 300 ->
+            file:write(Fd, Body);
+        {http, {ReqId, {{_Version, Code, _Reason}, Hs, Body}}} ->
+            {error, {Code, binary_to_list(Url), Hs, byte_size(Body), Body}};
+        {http, {ReqId, {error, Reason}}} ->
+            {error, Reason}
+    after ?TIMEOUT ->
+        _ = httpc:cancel_request(ReqId),
+        {error, timeout}
     end.
 
 pause(0) -> ok;
